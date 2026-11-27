@@ -1,4 +1,4 @@
-# Bundle patch for dsh-minicpm-cook.
+# Bundle patch for minicpm-cook.
 #
 # One Host row carries the bundle. It registers seven tools and four skills on
 # activation; there is no Client half, because everything here is agent-facing
@@ -9,4 +9,4 @@
 # usable in a profile without a shell tool.
 - insert:
     - id: minicpm-cook
-      name: '@local/dsh-minicpm-cook'
+      name: '@local/minicpm-cook'

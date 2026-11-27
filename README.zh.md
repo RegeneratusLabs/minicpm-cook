@@ -54,11 +54,11 @@ OpenBMB 公开的材料其实很多：一个文档站、每个模型一份微调
 1. 克隆仓库：
 
    ```bash
-   git clone https://github.com/RegeneratusLabs/dsh-minicpm-cook.git
+   git clone https://github.com/RegeneratusLabs/minicpm-cook.git
    ```
 
 2. 在 DeepSeek Harness 中打开 **Plugins → Add plugin**，选择
-   `dsh-minicpm-cook/plugin` 文件夹。
+   `minicpm-cook/plugin` 文件夹。
 
 3. 开一个新会话，问一个相关的任务。
 

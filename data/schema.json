@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://local/dsh-minicpm-cook/models.schema.json",
+  "$id": "https://local/minicpm-cook/models.schema.json",
   "title": "MiniCPM cook model catalog",
   "type": "object",
   "required": ["schemaVersion", "generatedAt", "upstream", "licenses", "models"],

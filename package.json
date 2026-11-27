@@ -1,8 +1,17 @@
 {
   "name": "minicpm-cook",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "OpenBMB MiniCPM cookbook as a portable toolkit: seven tools and four skills over one catalog, usable as an MCP server, a CLI, or a DSH bundle.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RegeneratusLabs/minicpm-cook.git"
+  },
+  "homepage": "https://github.com/RegeneratusLabs/minicpm-cook#readme",
+  "bugs": {
+    "url": "https://github.com/RegeneratusLabs/minicpm-cook/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=18"

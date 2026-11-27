@@ -58,11 +58,11 @@ The plugin is a local folder, so you do not need a package registry.
 1. Clone this repository:
 
    ```bash
-   git clone https://github.com/RegeneratusLabs/dsh-minicpm-cook.git
+   git clone https://github.com/RegeneratusLabs/minicpm-cook.git
    ```
 
 2. In the DeepSeek Harness, open **Plugins → Add plugin** and select the
-   `dsh-minicpm-cook/plugin` folder.
+   `minicpm-cook/plugin` folder.
 
 3. Start a new session and ask something in scope.
 

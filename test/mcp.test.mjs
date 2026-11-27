@@ -8,9 +8,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const SERVER = fileURLToPath(new URL('../mcp/server.mjs', import.meta.url))
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 /** Send a batch of messages, return responses indexed by id. */
 function exchange(messages) {
@@ -49,7 +51,7 @@ test('initialize advertises tools and prompts, and echoes a supported version', 
   const result = byId.get(1).result
   assert.equal(result.protocolVersion, '2025-06-18')
   assert.equal(result.serverInfo.name, 'minicpm-cook')
-  assert.equal(result.serverInfo.version, '1.1.0')
+  assert.equal(result.serverInfo.version, VERSION)
   assert.equal(result.capabilities.tools !== undefined, true)
   assert.equal(result.capabilities.prompts !== undefined, true)
   assert.match(result.instructions, /minicpm_catalog/u)
