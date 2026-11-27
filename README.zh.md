@@ -68,6 +68,32 @@ OpenBMB 公开的材料其实很多：一个文档站、每个模型一份微调
 [`data/models.json`](data/models.json) 里，[`docs/`](docs/) 下的指南也可以独立阅读
 （中文版见 [`docs/zh/`](docs/zh/)）。
 
+## 在其他编程助手中使用
+
+同一套七个工具，可以以三种形态运行：MCP 服务器、命令行、以及 DSH 插件包 —— 只有
+一份实现、三个适配层，没有复制粘贴出来的第二份逻辑。唯一的副作用是
+`minicpm_doctor` 会在你要求时执行一次只读探测。
+
+```bash
+node bin/minicpm-cook.mjs setup                  # 预览每个 harness 要写哪些文件（不写入）
+node bin/minicpm-cook.mjs setup --target claude --write
+node bin/minicpm-cook.mjs call minicpm_plan --arg modelId=minicpm5-2b --arg gpuVramGb=24
+```
+
+| 助手 | 接入方式 |
+| --- | --- |
+| Claude Code | `.mcp.json` + `.claude/skills/` + `CLAUDE.md` |
+| Codex CLI | `~/.codex/config.toml` + `AGENTS.md` |
+| Cursor | `.cursor/mcp.json` + 一条项目规则 |
+| Gemini CLI | `~/.gemini/settings.json` + `GEMINI.md` |
+| Windsurf、Cline、Zed、Continue、Claude Desktop | 通用 `mcpServers` 片段 |
+| 任何能执行命令的助手 | `minicpm-cook call <tool> '<json>'` |
+| DSH | [`plugin/`](plugin/) 目录中的插件包 |
+
+四个技能同时也会作为 MCP prompt 暴露，因此在 Claude Code、Cursor 这类客户端里可以
+直接以提示词形式调用。完整的对照表和每个目标写入的确切文件见
+[Using it from any harness](docs/portable.md)。
+
 ## 七个工具
 
 | 工具 | 它能帮你做什么 |
@@ -124,7 +150,7 @@ OpenBMB 公开的材料其实很多：一个文档站、每个模型一份微调
 
 ```bash
 npm run validate   # 校验模型目录的结构与一致性
-npm test           # 40 个测试，不联网、不需要显卡
+npm test           # 72 个测试，不联网、不需要显卡
 npm run render     # 由目录数据重新生成 docs/models.md
 npm run drift      # 与 OpenBMB 官方仓库比对
 ```

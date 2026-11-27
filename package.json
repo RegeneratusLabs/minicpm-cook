@@ -1,18 +1,45 @@
 {
   "name": "minicpm-cook",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Compiled technical record of the OpenBMB MiniCPM family, plus the dsh-minicpm-cook harness bundle.",
+  "description": "OpenBMB MiniCPM cookbook as a portable toolkit: seven tools and four skills over one catalog, usable as an MCP server, a CLI, or a DSH bundle.",
   "type": "module",
   "engines": {
     "node": ">=18"
   },
+  "bin": {
+    "minicpm-cook": "./bin/minicpm-cook.mjs",
+    "minicpm-cook-mcp": "./mcp/server.mjs"
+  },
+  "exports": {
+    ".": "./plugin/lib/instance.js",
+    "./tools": "./plugin/lib/instance.js",
+    "./mcp": "./mcp/server.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "adapters",
+    "bin",
+    "data",
+    "docs",
+    "mcp",
+    "plugin/data",
+    "plugin/lib",
+    "plugin/skills",
+    "plugin/index.js",
+    "plugin/cordis.patch.yml",
+    "plugin/package.json",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "test": "node --test plugin/test/*.test.mjs",
+    "test": "node --test plugin/test/*.test.mjs test/*.test.mjs",
     "validate": "node scripts/validate-data.mjs",
     "sync": "node scripts/sync-data.mjs",
     "render": "node scripts/render-catalog.mjs",
     "drift": "node scripts/check-upstream.mjs",
+    "mcp": "node mcp/server.mjs",
     "check": "npm run validate && npm run test"
   }
 }

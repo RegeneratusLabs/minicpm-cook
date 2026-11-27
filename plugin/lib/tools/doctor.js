@@ -82,7 +82,9 @@ export function createDoctorTool({ catalog, getShell }) {
     async execute(args, exec) {
       const filter = args ?? {}
       const shell = getShell()
-      if (shell === undefined) {
+      // undefined: no shell service was injected. null: the host deliberately
+      // has none (the DSH adapter passes null for a profile without a shell).
+      if (shell === undefined || shell === null) {
         return {
           available: false,
           reason: 'No shell executor is available, so package and GPU versions cannot be read.',

@@ -73,6 +73,33 @@ You can also use this as a plain reference: every fact lives in
 [`data/models.json`](data/models.json), and the guides in [`docs/`](docs/) stand on
 their own.
 
+## Use it from any harness
+
+The same seven tools run as an MCP server, a CLI, and a DSH bundle — one
+implementation, three adapters. Nothing is duplicated, and `minicpm_doctor` is the
+only tool that ever spawns a process (one read-only probe, on request).
+
+```bash
+node bin/minicpm-cook.mjs setup                  # what would be written, for every harness
+node bin/minicpm-cook.mjs setup --target claude --write
+node bin/minicpm-cook.mjs call minicpm_plan --arg modelId=minicpm5-2b --arg gpuVramGb=24
+```
+
+| Harness | How it gets the tools |
+| --- | --- |
+| Claude Code | `.mcp.json` + `.claude/skills/` + `CLAUDE.md` |
+| Codex CLI | `~/.codex/config.toml` + `AGENTS.md` |
+| Cursor | `.cursor/mcp.json` + a project rule |
+| Gemini CLI | `~/.gemini/settings.json` + `GEMINI.md` |
+| Windsurf, Cline, Zed, Continue, Claude Desktop | the generic `mcpServers` snippet |
+| Any agent with a bash tool | `minicpm-cook call <tool> '<json>'` |
+| DSH | the bundle in [`plugin/`](plugin/) |
+
+The skills double as MCP prompts, so Claude Code, Cursor and friends show them as
+reusable prompts rather than only as tools. See
+[Using it from any harness](docs/portable.md) for the full matrix and the exact
+files each target writes.
+
 ## The seven tools
 
 | Tool | What it does for you |
@@ -114,6 +141,7 @@ The full table — licence, context length, which servers support it — is in
 | [Deployment](docs/deployment.md) | Serving, quantization, memory arithmetic |
 | [Publishing](docs/publishing.md) | Licences, model cards, release checklist |
 | [Sources](docs/sources.md) | Every link used, and what it supported |
+| [Other harnesses](docs/portable.md) | MCP, CLI, and the registration file for each client |
 
 ## Honest limits
 
@@ -130,9 +158,10 @@ The full table — licence, context length, which servers support it — is in
 
 ```bash
 npm run validate   # catalog schema and integrity
-npm test           # 40 tests, no network, no GPU
+npm test           # 72 tests, no network, no GPU
 npm run render     # regenerate docs/models.md from the catalog
 npm run drift      # compare against OpenBMB's repository
+node bin/minicpm-cook.mjs setup   # preview per-harness registration
 ```
 
 Every fact about a model lives in `data/models.json` and carries the URL it came
