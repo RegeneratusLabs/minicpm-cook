@@ -4,6 +4,13 @@ A harness bundle that turns the OpenBMB MiniCPM documentation into something an
 agent can act on: seven tools and four skills covering choose → plan → tune →
 validate → serve → publish.
 
+This folder is the **DSH adapter** (`index.js` plus the `cordis.patch.yml` row).
+The tools themselves live in [`lib/`](lib/) and are shared with the CLI
+([`bin/minicpm-cook.mjs`](../bin/minicpm-cook.mjs)) and the MCP server
+([`mcp/server.mjs`](../mcp/server.mjs)), so the same code runs under Claude Code,
+Codex, Cursor, Gemini CLI or any other MCP client. See
+[Using it from any harness](../docs/portable.md).
+
 ## What it is not
 
 It does not train, download, or deploy anything itself. Every tool is a pure
@@ -54,9 +61,10 @@ The agent should call `minicpm_plan`, then `minicpm_recipe`, then
 ## Verifying
 
 ```bash
-node --test plugin/test/            # unit and integration tests
+npm test                            # 72 tests incl. MCP protocol and CLI
 node scripts/validate-data.mjs      # catalog schema and referential integrity
 node scripts/check-upstream.mjs     # drift against OpenBMB's repository
+node bin/minicpm-cook.mjs setup     # per-harness registration preview
 ```
 
 ## Licence

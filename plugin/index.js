@@ -1,33 +1,24 @@
 /**
- * dsh-minicpm-cook — the MiniCPM cookbook as a harness bundle.
+ * dsh-minicpm-cook — the MiniCPM cookbook as a DSH bundle.
  *
- * Registers seven tools and four skills that cover the whole lifecycle of an
- * OpenBMB MiniCPM model: choose, plan, fine-tune, validate data, check the host,
- * serve, and publish.
+ * This file is now only the DSH adapter. The tools themselves live in `lib/`
+ * and are assembled by `lib/instance.js`, which the CLI (`bin/`) and the MCP
+ * server (`mcp/`) share. That means the same seven tools run under a different
+ * harness without a second copy and without drift.
  *
  * Design constraints, both deliberate:
  *
  *   1. No `@deepseek-ai/*` imports. Only Node builtins and `ctx` services, so the
- *      package resolves under any installed harness version — the same approach
- *      the installed `@farmagent/dsh-web-search` plugin takes.
+ *      package resolves under any installed harness version.
  *   2. No writes, no process spawning except one read-only probe in
  *      `minicpm_doctor`, and no network. Every tool is a pure function of its
- *      arguments plus the bundled catalog, so nothing here can corrupt a call or
- *      surprise a user with a side effect they did not ask for.
+ *      arguments plus the bundled catalog.
  */
 import { existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 
-import { loadCatalog } from './lib/catalog.js'
-import { loadSkills } from './lib/skills.js'
+import { createToolkit } from './lib/instance.js'
 import { guardRender } from './lib/toolkit.js'
-import { createCatalogTool } from './lib/tools/catalog.js'
-import { createPlanTool } from './lib/tools/plan.js'
-import { createRecipeTool } from './lib/tools/recipe.js'
-import { createCheckDatasetTool } from './lib/tools/check-dataset.js'
-import { createDoctorTool } from './lib/tools/doctor.js'
-import { createServeTool } from './lib/tools/serve.js'
-import { createPublishTool } from './lib/tools/publish.js'
 
 /** Loader identity. */
 export const name = 'minicpm-cook'
@@ -43,30 +34,23 @@ export const inject = ['tools', 'skills']
  */
 export function apply(ctx, config = {}) {
   void config
-  const catalog = loadCatalog()
-  const skillsBase = new URL('./skills/', import.meta.url)
 
-  const readText = makeReadText(ctx)
-  const fileExists = makeFileExists(ctx)
+  const toolkit = createToolkit({
+    // Returns null rather than undefined so the toolkit reports "no shell"
+    // instead of falling back to a local process in a profile that has none.
+    getShell: () => ctx.get?.('shell') ?? null,
+    readText: makeReadText(ctx),
+    fileExists: makeFileExists(ctx),
+  })
 
-  const tools = [
-    createCatalogTool({ catalog }),
-    createPlanTool({ catalog }),
-    createRecipeTool({ catalog }),
-    createCheckDatasetTool({ catalog, readText, fileExists }),
-    createDoctorTool({ catalog, getShell: () => ctx.get('shell') }),
-    createServeTool({ catalog }),
-    createPublishTool({ catalog }),
-  ]
-
-  for (const tool of tools) {
+  for (const tool of toolkit.tools) {
     // Keep each declared renderer, but make it total: a renderer that throws
     // blanks a live and a replayed card alike.
     const definition = { ...tool, output: { ...tool.output, render: guardRender(tool.output.render) } }
     ctx.effect(() => ctx.tools.register(definition))
   }
 
-  for (const skill of loadSkills(skillsBase)) {
+  for (const skill of toolkit.skills) {
     ctx.effect(() => ctx.skills.register({
       name: skill.name,
       description: skill.description,

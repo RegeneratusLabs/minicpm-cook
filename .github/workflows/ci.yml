@@ -24,7 +24,15 @@ jobs:
         run: node scripts/validate-data.mjs
 
       - name: Run the test suite
-        run: node --test plugin/test/*.test.mjs
+        run: node --test plugin/test/*.test.mjs test/*.test.mjs
+
+      - name: MCP server answers a handshake
+        run: |
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | node mcp/server.mjs \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=s.trim().split("\n").map(JSON.parse);if(r.length!==2)process.exit(1);if(r[1].result.tools.length!==7)process.exit(1)})'
 
       - name: Check the rendered catalog is up to date
         run: |
