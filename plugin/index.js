@@ -1,5 +1,5 @@
 /**
- * dsh-minicpm-cook — the MiniCPM cookbook as a DSH bundle.
+ * minicpm-cook — the MiniCPM cookbook as a DSH bundle.
  *
  * This file is now only the DSH adapter. The tools themselves live in `lib/`
  * and are assembled by `lib/instance.js`, which the CLI (`bin/`) and the MCP

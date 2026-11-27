@@ -23,7 +23,7 @@ const write = process.argv.includes('--write')
 const API = 'https://api.github.com/repos/OpenBMB/MiniCPM'
 const HEADERS = {
   accept: 'application/vnd.github+json',
-  'user-agent': 'dsh-minicpm-cook-drift-check',
+  'user-agent': 'minicpm-cook-drift-check',
   ...(process.env.GITHUB_TOKEN === undefined ? {} : { authorization: `Bearer ${process.env.GITHUB_TOKEN}` }),
 }
 
