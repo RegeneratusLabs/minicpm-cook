@@ -18,6 +18,25 @@ whether the records can go into a trainer unchanged.
 | [UltraFeedback](https://openbmb.cn/en/ultradata/datasets/) | L3 | preference | no | 64K prompts, 256K samples | unverified | upstream |
 | [Ultra-FineWeb-L3](https://openbmb.cn/en/ultradata/datasets/Ultra-FineWeb-L3) | L3 | pretrain | no | 400B+ English / 200B+ Chinese tokens | Apache-2.0 | huggingface |
 
+## Coverage
+
+Curated subset of the OpenBMB catalogue, not a mirror. Six sources are listed: the SFT/preference corpora a fine-tuner can actually consume, plus one L3 pre-training corpus to make the tier-versus-stage distinction concrete. The remaining L1/L2 releases (DCAD-2000 at 46.72 TB, Ultra-FineWeb at ~1T tokens, UltraData-Math L1/L2, UltraData-Code) are omitted by design: they are pre-training scale, not fine-tuning inputs.
+
+## The upstream processing tools
+
+OpenBMB publishes five data-governance tools. They build and filter
+pre-training corpora, so most fine-tuners need none of them — but the
+catalogue records which ones apply, rather than listing them as if they were
+fine-tuning helpers.
+
+| Tool | Tier | Role | Applies to a fine-tune? |
+| --- | --- | --- | --- |
+| [UltraData-Parser](https://openbmb.cn/en/ultradata/tools/) | L0 | document parsing | The only one of the five aimed at general extraction. Useful when your own training source is PDFs or scans rather than exported JSONL. |
+| [UltraData-Math-L0-Parser](https://openbmb.cn/en/ultradata/tools/) | L0 | math parsing | Only relevant if you are building a mathematics corpus from HTML; it does nothing for chat-shaped data. |
+| [UltraData-Math-L1-Cleaner](https://openbmb.cn/en/ultradata/tools/) | L1 | math cleaning | Cleans a raw math corpus. Fine-tuning data that is already curated does not pass through this. |
+| [Ultra-FineWeb-L2-Selector](https://openbmb.cn/en/ultradata/tools/) | L2 | education-density filtering | Useful if you are assembling your own web corpus and want a pre-trained quality filter; not part of an SFT pipeline. |
+| [UltraData-Math-L3-Generator](https://openbmb.cn/en/ultradata/tools/) | L3 | math synthesis | The closest of the five to producing trainable content, but it targets pre-training format rather than chat messages. Convert the output before an SFT run. |
+
 ### UltraData-SFT-2605
 
 OpenBMB documents it as the SFT corpus for MiniCPM5-1B, and the MiniCPM5-2B model card names it in the 2B training recipe. Already split into thinking and non-thinking styles, which maps onto the enable_thinking flag in the chat template.

@@ -146,6 +146,26 @@ for (const dataset of datasets.datasets) {
   )
 }
 dataLines.push('')
+if (datasets.upstream?.coverage) {
+  dataLines.push('## Coverage', '', datasets.upstream.coverage, '')
+}
+
+if ((datasets.tools ?? []).length > 0) {
+  dataLines.push('## The upstream processing tools')
+  dataLines.push('')
+  dataLines.push('OpenBMB publishes five data-governance tools. They build and filter')
+  dataLines.push('pre-training corpora, so most fine-tuners need none of them — but the')
+  dataLines.push('catalogue records which ones apply, rather than listing them as if they were')
+  dataLines.push('fine-tuning helpers.')
+  dataLines.push('')
+  dataLines.push('| Tool | Tier | Role | Applies to a fine-tune? |')
+  dataLines.push('| --- | --- | --- | --- |')
+  for (const tool of datasets.tools) {
+    dataLines.push(`| [${tool.name}](${tool.url}) | ${tool.tier} | ${tool.role} | ${tool.relevance} |`)
+  }
+  dataLines.push('')
+}
+
 for (const dataset of datasets.datasets) {
   dataLines.push(`### ${dataset.name}`)
   dataLines.push('')

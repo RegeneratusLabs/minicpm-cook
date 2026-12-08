@@ -5,7 +5,7 @@
  * use, what does it cost me" before any other tool is worth calling.
  */
 import { bestBackend, knownIds, queryModels } from '../catalog.js'
-import { queryDatasets } from '../datasets.js'
+import { queryDatasets, queryTools } from '../datasets.js'
 import { bulletList, int, num, outputSchema, pick, renderSummary, str } from '../toolkit.js'
 
 const FAMILIES = ['any', 'minicpm5', 'minicpm41', 'minicpm4', 'sala', 'minicpm-v', 'minicpm-o', 'ocr', 'bitcpm']
@@ -18,7 +18,8 @@ export function createCatalogTool({ catalog, datasets }) {
       'List and filter the OpenBMB MiniCPM model family: ids, size, modality, context, licence, ' +
       'recommended backend, and which fine-tuning frameworks each model supports. Use this first to ' +
       'choose a model; the result feeds the other minicpm_* tools. Set datasets=true to list curated ' +
-      'training-data sources instead (tier, stage, licence, whether the records are SFT-shaped).',
+      'training-data sources instead (tier, stage, licence, whether the records are SFT-shaped), or ' +
+      'tools=true for OpenBMB\'s data-processing tools and whether they apply to a fine-tune.',
 
     parameters: {
       type: 'object',
@@ -33,6 +34,8 @@ export function createCatalogTool({ catalog, datasets }) {
         datasets: { type: 'boolean', description: 'List curated training-data sources instead of models.' },
         stage: pick('With datasets=true, restrict to one training stage.', ['sft', 'sft-agent', 'preference', 'rl', 'pretrain']),
         sftReady: { type: 'boolean', description: 'With datasets=true, only sources already shaped as SFT chat records.' },
+        tools: { type: 'boolean', description: 'List OpenBMB data-processing tools (L0-L4 pipeline) instead of models.' },
+        toolTier: pick('With tools=true, restrict to one tier.', ['L0', 'L1', 'L2', 'L3', 'L4']),
       },
       additionalProperties: false,
     },
@@ -43,11 +46,24 @@ export function createCatalogTool({ catalog, datasets }) {
           matched: int('How many models or datasets matched.'),
           models: { type: 'array', items: { type: 'object', additionalProperties: true } },
           datasets: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          tools: { type: 'array', items: { type: 'object', additionalProperties: true } },
           notes: { type: 'array', items: { type: 'string' } },
         },
         ['matched'],
       ),
       render(args, value) {
+        if (args.tools === true) {
+          if (value.matched === 0) {
+            return renderSummary('No processing tool matches that filter.', ['Relax the tier or drop the query.'])
+          }
+          const lines = value.tools.flatMap((tool) => [
+            `${tool.name} (${tool.tier}, ${tool.role})`,
+            `  ${tool.what}`,
+            `  ${tool.relevance}`,
+            '',
+          ])
+          return renderSummary(`${value.matched} data-processing tool(s):`, lines.slice(0, -1))
+        }
         if (args.datasets === true) {
           if (value.matched === 0) {
             return renderSummary('No curated dataset matches that filter.', [
@@ -93,6 +109,17 @@ export function createCatalogTool({ catalog, datasets }) {
     },
 
     async execute(args) {
+      if (args?.tools === true) {
+        const matched = queryTools(datasets, { tier: args.toolTier, query: args.query })
+        return {
+          matched: matched.length,
+          tools: matched,
+          notes: [
+            'These are OpenBMB\'s data-governance tools, not fine-tuning helpers: they build and filter pre-training corpora.',
+            'The one generally useful entry is UltraData-Parser, for turning PDFs or scans into text.',
+          ],
+        }
+      }
       if (args?.datasets === true) {
         const matched = queryDatasets(datasets, {
           stage: args.stage,

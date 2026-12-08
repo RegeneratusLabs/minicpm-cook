@@ -252,6 +252,14 @@ async function validateDatasets() {
     }
   }
 
+  const toolIds = new Set()
+  for (const tool of catalog.tools ?? []) {
+    const where = `tools[${tool.id ?? '?'}]`
+    if (toolIds.has(tool.id)) errors.push(`${where}: duplicate id`)
+    toolIds.add(tool.id)
+    if (tool.url === undefined) errors.push(`${where}: no url`)
+  }
+
   if (errors.length > 0) {
     console.error(`data/datasets.json FAILED validation (${errors.length} problem(s)):`)
     for (const error of errors) console.error(`  - ${error}`)
@@ -275,7 +283,8 @@ async function validateDatasets() {
   const sft = (catalog.datasets ?? []).filter((dataset) => dataset.sftReady === true).length
   console.log(
     `data/datasets.json OK: ${catalog.datasets.length} curated source(s), ` +
-    `${sft} SFT-shaped, ${(catalog.datasets.length - sft)} for other stages.`,
+    `${sft} SFT-shaped, ${(catalog.datasets.length - sft)} for other stages, ` +
+    `${(catalog.tools ?? []).length} processing tool(s).`,
   )
 }
 

@@ -41,6 +41,13 @@ field that answers "can this go into a trainer", and it is what
 (`DCAD-2000` at 46.72 TB, `Ultra-FineWeb` at ~1 T tokens) exist to train a model
 from scratch, not to adapt one on one GPU. A LoRA run is 1 k–100 k samples.
 
+**The upstream processing tools mostly are not yours.** OpenBMB publishes five
+data-governance tools alongside the corpora; four target math or web
+pre-training pipelines. `UltraData-Parser` is the exception worth knowing: it
+turns PDFs and scans into text, which is the step before everything else here.
+`minicpm_catalog(tools: true)` lists all five with an honest "does this apply to
+a fine-tune" note.
+
 **Licence checked is not licence permissive.** `UltraData-SFT-2605` and
 `Ultra-FineWeb-L3` are Apache-2.0 with an extra clause forbidding re-hosting the
 data. You may train on them; you may not mirror them. The catalog records both

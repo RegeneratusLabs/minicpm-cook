@@ -57,6 +57,32 @@ export function queryDatasets(catalog, filter = {}) {
 }
 
 /**
+ * The upstream data-processing tools, filtered by tier or role.
+ *
+ * Recorded for a negative reason as much as a positive one: four of the five
+ * target math or web pre-training corpora, so the honest answer to "do I need
+ * these for a fine-tune" is usually "no". The catalog says that explicitly
+ * instead of leaving a user to discover it.
+ *
+ * @param catalog loaded dataset catalog.
+ * @param filter.tier 'L0' | 'L1' | 'L2' | 'L3' | 'L4'.
+ * @param filter.query free-text match on name, role and what.
+ * @returns matching tools.
+ */
+export function queryTools(catalog, filter = {}) {
+  const { tier, query } = filter
+  const needle = typeof query === 'string' ? query.trim().toLowerCase() : ''
+  return (catalog.tools ?? []).filter((tool) => {
+    if (tier !== undefined && tool.tier !== tier) return false
+    if (needle.length > 0) {
+      const haystack = [tool.id, tool.name, tool.tier, tool.role, tool.what, tool.relevance].join(' ').toLowerCase()
+      if (!haystack.includes(needle)) return false
+    }
+    return true
+  })
+}
+
+/**
  * Resolve a dataset by id or repository, tolerating the spellings people type.
  * @param catalog loaded dataset catalog.
  * @param name id, name, or Hugging Face repository.

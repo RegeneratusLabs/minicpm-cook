@@ -10,7 +10,7 @@ import { validateRecords, parseDataset, parseJsonl } from '../lib/validate.js'
 import { buildChecks, compareVersions, inferVramFloor, parseProbe } from '../lib/tools/doctor.js'
 import { parseFrontmatter } from '../lib/skills.js'
 import { loadCatalog, getModel, resolveModel, queryModels, bestBackend, licenseRules, frameworkSupported, normalizeFramework } from '../lib/catalog.js'
-import { datasetCaveats, getDataset, loadDatasets, queryDatasets } from '../lib/datasets.js'
+import { datasetCaveats, getDataset, loadDatasets, queryDatasets, queryTools } from '../lib/datasets.js'
 import { resolveArtifact, buildServe } from '../lib/serve.js'
 import { fileBlocks } from '../lib/toolkit.js'
 import { buildRecipe } from '../lib/recipes.js'
@@ -339,4 +339,20 @@ test('fileBlocks uses a fence longer than any backtick run in the body', () => {
   // One opening fence (with a language hint) and one closing fence.
   assert.equal(fences.length, 2)
   assert.match(fences[0], /^````/u)
+})
+
+test('the upstream processing tools are catalogued with applicability', () => {
+  const tools = queryTools(datasets)
+  assert.equal(tools.length, 5)
+  assert.ok(tools.every((tool) => ['L0', 'L1', 'L2', 'L3'].includes(tool.tier)))
+  // Every tool says whether it applies to a fine-tune; that judgement is the point.
+  assert.ok(tools.every((tool) => typeof tool.relevance === 'string' && tool.relevance.length > 20))
+  assert.equal(queryTools(datasets, { tier: 'L3' }).length, 1)
+  assert.ok(queryTools(datasets, { query: 'pdf' }).some((tool) => tool.id === 'ultradata-parser'))
+})
+
+test('the dataset catalogue states its own coverage', () => {
+  assert.match(datasets.upstream.coverage, /curated subset/iu)
+  // Pre-training corpora are excluded on purpose, and the file says so.
+  assert.match(datasets.upstream.coverage, /pre-training/iu)
 })

@@ -102,6 +102,18 @@ test('plan fits a 24 GB card and refuses to silently overcommit', async () => {
   assert.ok(impossible.warnings.some((warning) => warning.includes('Not even QLoRA fits')))
 })
 
+test('catalog lists datasets and processing tools on request', async () => {
+  const { tools } = activate()
+  const datasets = await runTool(tools, 'minicpm_catalog', { datasets: true })
+  assert.ok(datasets.matched > 0)
+  assert.ok(datasets.datasets.every((entry) => typeof entry.sftReady === 'boolean'))
+
+  const pipeline = await runTool(tools, 'minicpm_catalog', { tools: true })
+  assert.equal(pipeline.matched, 5)
+  assert.ok(pipeline.tools.some((entry) => entry.id === 'ultradata-parser'))
+  assert.ok(pipeline.notes.some((note) => note.includes('not fine-tuning helpers')))
+})
+
 test('plan resolves a model from family and modality when no id is given', async () => {
   const { tools } = activate()
   const plan = await runTool(tools, 'minicpm_plan', { family: 'minicpm-v', gpuCount: 8, vramGb: 80 })

@@ -41,6 +41,10 @@ identical across all three, so the choice is not a commitment.
 Most of OpenBMB's catalogue is pre-training corpus at 100B–1T tokens. It is not a
 fine-tuning input, whatever its tier.
 
+`minicpm_catalog(tools: true)` covers the five upstream data-governance tools.
+Four of them build math or web pre-training corpora; only `UltraData-Parser`
+(PDFs and scans into text) is routinely useful before a fine-tune.
+
 ## Dataset shapes
 
 Text SFT (messages):
