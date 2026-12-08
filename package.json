@@ -1,6 +1,6 @@
 {
   "name": "minicpm-cook",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "OpenBMB MiniCPM cookbook as a portable toolkit: seven tools and four skills over one catalog, usable as an MCP server, a CLI, or a DSH bundle.",
   "license": "Apache-2.0",

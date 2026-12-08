@@ -166,9 +166,15 @@ test('LLaMA-Factory vision recipe unfreezes the vision tower', async () => {
   assert.match(yaml.content, /template: minicpm_v_4_6/)
   assert.match(yaml.content, /finetuning_type: lora/)
 
-  const dataset = recipe.files.find((file) => file.path.endsWith('.dataset_info.json'))
+  // LLaMA-Factory reads dataset_info.json from dataset_dir, so the file must be
+  // emitted beside the training data, and file_name must be bare.
+  const dataset = recipe.files.find((file) => file.path.endsWith('dataset_info.json'))
   assert.ok(dataset)
-  assert.equal(JSON.parse(dataset.content).minicpm_sft.formatting, 'sharegpt')
+  assert.match(dataset.path, /^.*dataset_info\.json$/u)
+  const info = JSON.parse(dataset.content).minicpm_sft
+  assert.equal(info.formatting, 'sharegpt')
+  assert.equal(info.file_name, 'train.jsonl')
+  assert.match(yaml.content, /dataset_dir: \.\/data/u)
   assert.ok(recipe.warnings.some((warning) => warning.includes('DOWNSAMPLE_MODE')))
 })
 

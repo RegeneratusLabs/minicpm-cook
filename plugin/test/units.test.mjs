@@ -5,11 +5,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { estimateInference, estimateTokens, estimateTraining, kvBytesPerToken, loraFraction } from '../lib/estimate.js'
+import { estimateInference, estimateTokens, estimateTraining, kvBytesPerToken, loraFraction, perDeviceBytes, shapeSource } from '../lib/estimate.js'
 import { validateRecords, parseDataset, parseJsonl } from '../lib/validate.js'
-import { buildChecks, compareVersions, parseProbe } from '../lib/tools/doctor.js'
+import { buildChecks, compareVersions, inferVramFloor, parseProbe } from '../lib/tools/doctor.js'
 import { parseFrontmatter } from '../lib/skills.js'
-import { loadCatalog, getModel, resolveModel, queryModels, bestBackend, licenseRules } from '../lib/catalog.js'
+import { loadCatalog, getModel, resolveModel, queryModels, bestBackend, licenseRules, frameworkSupported, normalizeFramework } from '../lib/catalog.js'
+import { datasetCaveats, getDataset, loadDatasets, queryDatasets } from '../lib/datasets.js'
+import { resolveArtifact, buildServe } from '../lib/serve.js'
+import { fileBlocks } from '../lib/toolkit.js'
+import { buildRecipe } from '../lib/recipes.js'
 
 const catalog = loadCatalog()
 const textModel = getModel(catalog, 'minicpm5-2b')
@@ -201,4 +205,138 @@ test('filters compose', () => {
   assert.ok(visionVllm.every((model) => model.modality === 'vision'))
 
   assert.equal(queryModels(catalog, { maxParamsB: 0.6 }).every((model) => model.paramsB <= 0.6), true)
+})
+
+const datasets = loadDatasets()
+
+test('frameworkSupported sees fine-tuning toolchains, not only supported:true', () => {
+  // Every LLaMA-Factory entry records a template and no `supported` flag; a
+  // strict test made the filter report zero matches.
+  assert.equal(frameworkSupported(textModel, 'llamafactory'), true)
+  assert.equal(frameworkSupported(textModel, 'trl'), true)
+  assert.equal(frameworkSupported(textModel, 'tent'), false)
+  // Hyphen and underscore spellings both resolve.
+  assert.equal(normalizeFramework('ms-swift'), 'ms_swift')
+  assert.ok(queryModels(catalog, { framework: 'ms-swift' }).length > 0)
+})
+
+test('perDeviceBytes models the sharding strategy instead of always dividing', () => {
+  const base = { gpuCount: 3, weights: 15, optimizer: 1, gradients: 1, activations: 1, overhead: 2 }
+  // DDP replicates: the per-device figure is the whole run.
+  assert.equal(perDeviceBytes({ ...base, sharding: 'ddp' }), 20)
+  assert.equal(perDeviceBytes({ ...base, sharding: 'zero2' }), 15 + 2 / 3 + 1 + 2)
+  assert.equal(perDeviceBytes({ ...base, sharding: 'zero3' }), 17 / 3 + 1 + 2)
+  // Overhead (CUDA context, buffers) is per device and never divided.
+  assert.equal(perDeviceBytes({ ...base, sharding: 'tp' }), 18 / 3 + 2)
+})
+
+test('an unrecorded model shape is reported as a fallback', () => {
+  assert.equal(shapeSource(textModel), 'catalog')
+  assert.equal(shapeSource(vlm), 'fallback')
+  const estimate = estimateTraining({ model: vlm, gpuCount: 1, vramGb: 24 })
+  assert.equal(estimate.shapeSource, 'fallback')
+  assert.equal(estimate.sharding, 'ddp')
+})
+
+test('quant resolves to a real artifact, or falls back honestly', () => {
+  const vision = getModel(catalog, 'minicpm-v-4.7-35b-a3b')
+  const int4 = resolveArtifact(vision, 'vllm', 'int4')
+  assert.equal(int4.fellBack, false)
+  assert.match(int4.hfId, /int4$/u)
+  // No AWQ published for MiniCPM5-2B: serve the base, do not pretend.
+  const awq = resolveArtifact(textModel, 'vllm', 'awq')
+  assert.equal(awq.fellBack, true)
+  assert.equal(awq.hfId, textModel.hfId)
+  // GGUF backends are GGUF whatever was asked for.
+  assert.equal(resolveArtifact(textModel, 'llama_cpp', 'none').quantKey, 'gguf_q4')
+})
+
+test('the documented VRAM floor is per GPU, not a total', () => {
+  const floor = inferVramFloor(getModel(catalog, 'minicpm4.1-8b'))
+  assert.deepEqual(floor, { perGpuGb: 24, count: 2 })
+  const one = getModel(catalog, 'minicpm4-0.5b')
+  assert.deepEqual(inferVramFloor(one), { perGpuGb: 8, count: 1 })
+})
+
+test('the dataset catalog marks stage and SFT shape separately', () => {
+  const sft = queryDatasets(datasets, { sftReady: true })
+  assert.ok(sft.length > 0)
+  assert.ok(sft.every((dataset) => dataset.stage.startsWith('sft')))
+  // L3 is not a synonym for SFT-ready.
+  const l3 = datasets.datasets.filter((dataset) => dataset.tier === 'L3')
+  assert.ok(l3.some((dataset) => dataset.sftReady === false))
+  assert.ok(getDataset(datasets, 'openbmb/UltraData-SFT-2605') !== undefined)
+  assert.ok(getDataset(datasets, 'nope') === undefined)
+})
+
+test('dataset caveats name the licence and shape problems', () => {
+  const fineweb = getDataset(datasets, 'ultra-fineweb-l3')
+  const notes = datasetCaveats(fineweb).join(' ')
+  assert.match(notes, /not in chat-message shape/u)
+  assert.match(notes, /forbids re-hosting/u)
+  const sft = getDataset(datasets, 'ultradata-sft-2605')
+  assert.match(datasetCaveats(sft).join(' '), /forbids re-hosting/u)
+})
+
+test('recipe defaults follow the published recipes per family', () => {
+  const vl = getModel(catalog, 'minicpm-v-4.6')
+  const text = buildRecipe({ model: textModel, toolchain: 'trl' })
+  assert.equal(text.defaults.seqLen, 2048)
+  assert.equal(text.defaults.batch, 4)
+  assert.equal(text.defaults.gradAccum, 4)
+  assert.equal(text.defaults.loraAlpha, 32)
+
+  const vision = buildRecipe({ model: vl, toolchain: 'llamafactory' })
+  assert.equal(vision.defaults.seqLen, 4096)
+  assert.equal(vision.defaults.batch, 1)
+  assert.equal(vision.defaults.gradAccum, 16)
+  const yaml = vision.files.find((file) => file.path.endsWith('.yaml')).content
+  assert.match(yaml, /lora_alpha: 32/u)
+  assert.match(yaml, /max_grad_norm: 1000/u)
+})
+
+test('the ms-swift VLM recipe uses the documented thinking prefix and loss flags', () => {
+  const vl = getModel(catalog, 'minicpm-v-4.6')
+  const recipe = buildRecipe({ model: vl, toolchain: 'ms-swift' })
+  const script = recipe.files[0].content
+  assert.match(script, /--add_non_thinking_prefix true/u)
+  assert.match(script, /--loss_scale ignore_empty_think/u)
+  assert.match(script, /--enable_channel_loss True/u)
+  assert.doesNotMatch(script, /--add_non_thinking_prefix false/u)
+})
+
+test('the legacy dialogue shape is detected with a conversion fix', () => {
+  const report = validateRecords({ records: [{ id: '0', data: ['hi', 'hello'] }], format: 'messages' })
+  assert.equal(report.issues[0].code, 'LEGACY_TURNS')
+  assert.match(report.issues[0].fix, /alternates user\/assistant/u)
+})
+
+test('the served artifact and the estimate never disagree', () => {
+  // The original defect: quant changed the number but not the command.
+  const vision = getModel(catalog, 'minicpm-v-4.7-35b-a3b')
+  for (const quant of ['none', 'int4', 'awq', 'fp8', 'gguf']) {
+    const served = buildServe({ model: vision, backend: 'vllm', quant })
+    if (served.error !== undefined) continue
+    assert.ok(served.command.includes(served.artifact.repository), `${quant}: command does not load the estimated repository`)
+  }
+  // MLX always serves the 4-bit conversion, so it must estimate 4-bit.
+  const mlx = buildServe({ model: textModel, backend: 'mlx' })
+  assert.equal(mlx.artifact.quant, 'int4')
+  assert.ok(mlx.command.includes(mlx.artifact.repository))
+  // GGUF backends estimate GGUF regardless of the requested quant.
+  const gguf = buildServe({ model: textModel, backend: 'llama_cpp', quant: 'none' })
+  assert.equal(gguf.memory.quant, 'gguf_q4')
+  // A GGUF request on a non-GGUF backend falls back, warns, and serves bf16.
+  const wrong = buildServe({ model: vision, backend: 'vllm', quant: 'gguf' })
+  assert.equal(wrong.memory.quant, 'bf16')
+  assert.ok(wrong.warnings.some((warning) => warning.includes('no documented GGUF')))
+})
+
+test('fileBlocks uses a fence longer than any backtick run in the body', () => {
+  const body = 'before\n```js\nconsole.log(1)\n```\nafter'
+  const rendered = fileBlocks([{ path: 'x.md', content: body }]).join('\n')
+  const fences = rendered.split('\n').filter((line) => line.startsWith('````'))
+  // One opening fence (with a language hint) and one closing fence.
+  assert.equal(fences.length, 2)
+  assert.match(fences[0], /^````/u)
 })

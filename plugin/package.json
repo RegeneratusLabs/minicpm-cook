@@ -1,8 +1,8 @@
 {
   "name": "@local/minicpm-cook",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
-  "description": "The OpenBMB MiniCPM cookbook as a harness bundle: choose a model, plan a fine-tune, validate data, check the host, serve, and publish — with the licences and version floors attached.",
+  "description": "The OpenBMB MiniCPM cookbook as a harness bundle: choose a model, plan a fine-tune, validate data, check the host, serve, and publish \u2014 with the licences and version floors attached.",
   "type": "module",
   "main": "index.js",
   "exports": {

@@ -7,7 +7,7 @@
  */
 import { resolveModel } from '../catalog.js'
 import { buildPublish, ARTIFACT_KINDS, TARGETS } from '../publish.js'
-import { bulletList, failure, outputSchema, pick, renderSummary, str } from '../toolkit.js'
+import { bulletList, failure, fileBlocks, outputSchema, pick, renderSummary, str } from '../toolkit.js'
 
 export function createPublishTool({ catalog }) {
   return {
@@ -69,7 +69,7 @@ export function createPublishTool({ catalog }) {
         if (value.blocked) {
           lines.push('', `BLOCKED — ${value.compliance.reason}`)
         } else {
-          lines.push('', `Files: ${value.files.map((file) => file.path).join(', ')}`)
+          lines.push('', `Files: ${value.files.map((file) => file.path).join(', ')}`, ...fileBlocks(value.files))
           if (value.commands.length > 0) {
             lines.push('', 'Upload:')
             for (const command of value.commands) {

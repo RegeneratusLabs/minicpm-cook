@@ -7,8 +7,9 @@
 import { resolveModel } from '../catalog.js'
 import { parseDataset, validateRecords, FORMATS } from '../validate.js'
 import { bulletList, failure, int, outputSchema, pick, renderSummary, str } from '../toolkit.js'
+import { datasetCaveats, getDataset } from '../datasets.js'
 
-export function createCheckDatasetTool({ catalog, readText, fileExists }) {
+export function createCheckDatasetTool({ catalog, datasets, readText, fileExists }) {
   return {
     name: 'minicpm_check_dataset',
     description:
@@ -28,6 +29,7 @@ export function createCheckDatasetTool({ catalog, readText, fileExists }) {
         modelId: str('Model the data is for; used for the context length and image rules.'),
         maxSeqLen: int('Token budget per record.', { minimum: 128 }),
         limit: int('Maximum records to examine.', { minimum: 1 }),
+        dataset: str('Curated dataset id or repository, to report its tier and SFT-readiness alongside the check.'),
       },
       additionalProperties: false,
     },
@@ -66,6 +68,7 @@ export function createCheckDatasetTool({ catalog, readText, fileExists }) {
           }
           if (value.issues.length > 12) lines.push(`  … ${value.issues.length - 12} more in the full result`)
         }
+        if (value.notes?.length > 0) lines.push('', 'Source notes:', ...bulletList(value.notes))
         return renderSummary(value.ok ? 'Dataset looks usable.' : 'Dataset has problems.', lines)
       },
     },
@@ -98,6 +101,8 @@ export function createCheckDatasetTool({ catalog, readText, fileExists }) {
         model = resolved.model
       }
 
+      const chosen = filter.dataset === undefined ? undefined : getDataset(datasets, filter.dataset)
+
       const report = validateRecords({
         records,
         format: filter.format ?? (model?.modality !== undefined && model.modality !== 'text' ? 'vlm-swift' : 'messages'),
@@ -110,7 +115,9 @@ export function createCheckDatasetTool({ catalog, readText, fileExists }) {
       return {
         ...report,
         model: model?.id,
+        dataset: chosen?.id,
         notes: [
+          ...(chosen === undefined ? [] : datasetCaveats(chosen)),
           ...(report.notes ?? []),
           model === undefined ? undefined : `Validated against ${model.displayName}.`,
           model?.modality !== 'text' && model !== undefined

@@ -142,8 +142,12 @@ function modelCard({ model, artifactKind, base, repoId, evalResults, author, lic
       }),
     ].join('\n')
 
+  // The card is a public claim. An unverified licence must not be published as a
+  // fact: say so in the frontmatter rather than shipping a wrong `license:` line.
+  const licenceLine = model.licenseVerified === true ? license : 'other'
+
   return `---
-license: ${license}
+license: ${licenceLine}
 base_model: ${base}
 library_name: ${library}
 pipeline_tag: ${model.modality === 'text' ? 'text-generation' : 'image-text-to-text'}

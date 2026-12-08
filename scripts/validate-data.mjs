@@ -210,6 +210,73 @@ async function main() {
     `(${verified} verified, ${catalog.models.length - verified} unverified), ` +
     `${Object.keys(catalog.licenses).length} license rule(s).`,
   )
+
+  await validateDatasets()
+}
+
+/**
+ * Validate the curated training-data catalog.
+ *
+ * The dataset catalogue answers a different question from the model catalogue,
+ * but it ships the same way, so it gets the same treatment: schema, referential
+ * rules, and a byte-identical copy beside the bundle.
+ */
+async function validateDatasets() {
+  let schema
+  let catalog
+  try {
+    schema = JSON.parse(await readFile(join(root, 'data', 'datasets.schema.json'), 'utf8'))
+    catalog = JSON.parse(await readFile(join(root, 'data', 'datasets.json'), 'utf8'))
+  } catch (error) {
+    console.error(`cannot read dataset catalog: ${error.message}`)
+    process.exit(2)
+  }
+
+  const errors = []
+  validate(schema, catalog, 'datasets', errors)
+
+  const seen = new Set()
+  for (const dataset of catalog.datasets ?? []) {
+    const where = `datasets[${dataset.id ?? '?'}]`
+    if (seen.has(dataset.id)) errors.push(`${where}: duplicate id`)
+    seen.add(dataset.id)
+    // A verified licence must have somewhere it was read from.
+    if (dataset.licenceVerified === true && dataset.licenceUrl === null) {
+      errors.push(`${where}: licenceVerified is true but licenceUrl is null`)
+    }
+    if (dataset.sftReady === true && dataset.stage !== 'sft' && dataset.stage !== 'sft-agent') {
+      errors.push(`${where}: sftReady is true but stage is "${dataset.stage}"`)
+    }
+    if (dataset.route === 'huggingface' && (dataset.repository ?? '') === '') {
+      errors.push(`${where}: huggingface route without a repository`)
+    }
+  }
+
+  if (errors.length > 0) {
+    console.error(`data/datasets.json FAILED validation (${errors.length} problem(s)):`)
+    for (const error of errors) console.error(`  - ${error}`)
+    process.exit(1)
+  }
+
+  try {
+    const shipped = await readFile(join(root, 'plugin', 'data', 'datasets.json'), 'utf8')
+    if (shipped !== await readFile(join(root, 'data', 'datasets.json'), 'utf8')) {
+      console.error('plugin/data/datasets.json is stale; run: node scripts/sync-data.mjs')
+      process.exit(1)
+    }
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      console.error('plugin/data/datasets.json is missing; run: node scripts/sync-data.mjs')
+      process.exit(1)
+    }
+    throw error
+  }
+
+  const sft = (catalog.datasets ?? []).filter((dataset) => dataset.sftReady === true).length
+  console.log(
+    `data/datasets.json OK: ${catalog.datasets.length} curated source(s), ` +
+    `${sft} SFT-shaped, ${(catalog.datasets.length - sft)} for other stages.`,
+  )
 }
 
 await main()

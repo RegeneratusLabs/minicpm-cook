@@ -15,6 +15,71 @@ export const BACKENDS = ['transformers', 'vllm', 'sglang', 'llama_cpp', 'ollama'
 /** Quantization levels accepted for the `quant` option. */
 export const QUANTS = ['none', 'fp8', 'int4', 'awq', 'gptq', 'gguf']
 
+/** Backends whose artifact is always a GGUF file, whatever `quant` says. */
+const GGUF_BACKENDS = new Set(['llama_cpp', 'ollama', 'lmstudio'])
+
+/**
+ * Resolve the artifact a caller asked for.
+ *
+ * `quant` used to change only the memory estimate while the command kept
+ * serving the bf16 base repository, so an "int4, 20.4 GB" answer was paired with
+ * a launch that loads ~70 GB. The estimate and the command now come from the
+ * same decision.
+ *
+ * @returns { quantKey, hfId, variant, fellBack }
+ */
+export function resolveArtifact(model, backend, quant = 'none') {
+  // MLX always serves the published 4-bit conversion, so the estimate has to be
+  // 4-bit too: estimating bf16 while the command loads 4-bit weights was the
+  // same divergence this function exists to prevent.
+  if (backend === 'mlx') {
+    const variant = model.variants?.find((entry) => entry.kind === 'mlx')
+    return {
+      quantKey: 'int4',
+      hfId: variant?.hfId ?? model.hfId,
+      variant,
+      fellBack: variant === undefined,
+      kind: 'mlx',
+      reason: variant === undefined
+        ? 'No published MLX weights are recorded for this model, so the command points at the base repository; check for a community conversion before relying on it.'
+        : undefined,
+    }
+  }
+  // These backends only run GGUF: estimating bf16 for them was always wrong.
+  if (GGUF_BACKENDS.has(backend)) {
+    const variant = model.variants?.find((entry) => entry.kind === 'gguf')
+    return {
+      quantKey: 'gguf_q4',
+      hfId: variant?.hfId ?? model.hfId,
+      variant,
+      fellBack: false,
+      kind: 'gguf',
+      missing: variant === undefined,
+    }
+  }
+  // GGUF weights are a llama.cpp/ollama format; pointing vLLM or SGLang at a
+  // GGUF repository is not a documented path.
+  if (quant === 'gguf') {
+    return {
+      quantKey: 'bf16',
+      hfId: model.hfId,
+      variant: undefined,
+      fellBack: true,
+      kind: 'base',
+      reason: `${backend} has no documented GGUF serving path; this plan serves the base repository. Use llama_cpp, ollama or lmstudio for GGUF.`,
+    }
+  }
+  if (quant === 'none') {
+    return { quantKey: 'bf16', hfId: model.hfId, variant: undefined, fellBack: false, kind: 'base' }
+  }
+  const variant = model.variants?.find((entry) => entry.kind === quant)
+  if (variant === undefined) {
+    // Nothing published: say so, and keep estimate and command on the bf16 base.
+    return { quantKey: 'bf16', hfId: model.hfId, variant: undefined, fellBack: true, kind: 'base' }
+  }
+  return { quantKey: quant, hfId: variant.hfId, variant, fellBack: false, kind: quant }
+}
+
 /**
  * Build a serve command.
  *
@@ -53,12 +118,33 @@ export function buildServe(options) {
 
   const warnings = []
   const ctxLen = Math.min(contextTokens ?? Math.min(8192, model.contextTokens), model.contextTokens)
-  const quantKey = quant === 'none' ? 'bf16' : quant
-  const memory = estimateInference({ model, quant: quantKey, seqLen: ctxLen, gpuCount, vramGb })
+  const artifact = resolveArtifact(model, backend, quant)
+  if (artifact.fellBack) {
+    warnings.push(
+      artifact.reason ??
+      `No published ${quant} variant is recorded for ${model.displayName}; the command serves the base repository ` +
+      'in bf16. Free the memory difference or quantize it yourself before relying on this plan.',
+    )
+  }
+  if (artifact.missing) {
+    warnings.push(
+      `No official GGUF is recorded for ${model.displayName}; the command carries a placeholder and the estimate ` +
+      'assumes a community Q4 quantisation.',
+    )
+  }
+  // Only vLLM/SGLang shard the served model across devices; the rest hold a copy.
+  const sharding = ['vllm', 'sglang'].includes(backend) ? 'tp' : 'replicated'
+  const memory = estimateInference({ model, quant: artifact.quantKey, seqLen: ctxLen, gpuCount, vramGb, sharding })
+  if (memory.shapeSource === 'fallback') {
+    warnings.push(
+      `The catalog does not record ${model.displayName}'s layer geometry, so the KV term uses a default shape; ` +
+      'measure the real footprint at your context length before sizing a deployment.',
+    )
+  }
 
   if (!memory.fits) {
     warnings.push(
-      `Estimated ${memory.perGpuGb} GB/GPU at ${ctxLen} tokens with ${quant}; ${gpuCount}×${vramGb} GB is not enough. ` +
+      `Estimated ${memory.perGpuGb} GB/GPU at ${ctxLen} tokens with ${artifact.quantKey}; ${gpuCount}×${vramGb} GB is not enough. ` +
       'Lower --max-model-len, move to a quantized variant, or add devices.',
     )
   }
@@ -70,12 +156,13 @@ export function buildServe(options) {
     warnings.push(`Catalog entry for ${model.displayName} is unverified: ${model.confidenceNote ?? 'confirm the launch flags.'}`)
   }
 
-  const recipe = renderBackend({ model, backend, entry, ctxLen, gpuCount, vramGb, quant, toolCalling, port })
+  const recipe = renderBackend({ model, backend, entry, ctxLen, gpuCount, vramGb, quant, toolCalling, port, artifact })
   if (Array.isArray(recipe.warnings)) warnings.push(...recipe.warnings)
   return {
     model: model.id,
     backend,
     command: recipe.command,
+    artifact: { repository: artifact.hfId, quant: artifact.quantKey, variantKind: artifact.kind },
     files: recipe.files ?? [],
     smokeTest: recipe.smokeTest,
     sampling: model.sampling ?? { temperature: 1.0, top_p: 0.95, min_p: 0.0 },
@@ -86,7 +173,10 @@ export function buildServe(options) {
       breakdownGb: memory.breakdownGb,
       kvKbPerToken: memory.kvKbPerToken,
       contextTokens: ctxLen,
-      quant,
+      quant: artifact.quantKey,
+      requestedQuant: quant,
+      sharding: memory.sharding,
+      shapeSource: memory.shapeSource,
     },
     warnings,
     notes: [
@@ -97,9 +187,8 @@ export function buildServe(options) {
 }
 
 /** Render the command and auxiliary files for one backend. */
-function renderBackend({ model, backend, entry, ctxLen, gpuCount, vramGb, quant, toolCalling, port }) {
-  const needsTrust = model.trustRemoteCode ? ' --trust-remote-code' : ''
-  const hfId = model.hfId
+function renderBackend({ model, backend, entry, ctxLen, gpuCount, vramGb, quant, toolCalling, port, artifact }) {
+  const hfId = artifact?.hfId ?? model.hfId
 
   if (backend === 'vllm') {
     const flags = [
@@ -195,7 +284,7 @@ PARAMETER num_ctx ${ctxLen}
 
   if (backend === 'mlx') {
     return {
-      command: `mlx_lm.server --model ${model.variants.find((variant) => variant.kind === 'mlx')?.hfId ?? `mlx-community/${model.displayName}`} --port ${port ?? 8080}`,
+      command: `mlx_lm.server --model ${hfId} --port ${port ?? 8080}`,
       warnings: ['MLX runs on Apple Silicon only; the published MLX weights are 4-bit.'],
       smokeTest: `curl -s http://localhost:${port ?? 8080}/v1/chat/completions \\
   -H 'Content-Type: application/json' \\
@@ -221,12 +310,19 @@ ${model.chatTemplate?.applyArgs?.enable_thinking === true ? '    enable_thinking
 out = model.generate(**inputs, max_new_tokens=256, do_sample=True, temperature=1.0, top_p=0.95)
 print(tok.decode(out[0][inputs["input_ids"].shape[-1]:], skip_special_tokens=True))
 `
+  const warnings = model.trustRemoteCode
+    ? ['trust_remote_code=True executes modeling code shipped in the repo; pin a revision for reproducible serving.']
+    : []
+  if (model.modality !== 'text') {
+    warnings.push(
+      'This snippet drives the language model with text only. For images or audio use ms-swift/LLaMA-Factory ' +
+      'for training and the vLLM or SGLang multi-modal server for serving; the text path will not see attachments.',
+    )
+  }
   return {
     command: 'python serve_transformers.py',
     files: [{ path: 'serve_transformers.py', content: python }],
-    warnings: model.trustRemoteCode
-      ? ['trust_remote_code=True executes modeling code shipped in the repo; pin a revision for reproducible serving.']
-      : [],
+    warnings,
     smokeTest: 'Run the script; it prints one sampled answer.',
   }
 }

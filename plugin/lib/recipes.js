@@ -65,10 +65,10 @@ export function buildRecipe(options) {
     dataPath = './data/train.jsonl',
     outputDir = './runs/minicpm',
     maxSeqLen,
-    epochs = 2,
+    epochs,
     lr,
-    batch = 1,
-    gradAccum = 8,
+    batch,
+    gradAccum,
     loraRank = 16,
     downsample,
   } = options
@@ -90,6 +90,12 @@ export function buildRecipe(options) {
 
   const warnings = []
   const seqLen = maxSeqLen ?? defaultSeqLen(model)
+  // Batch shapes follow the published recipes rather than one universal default:
+  // 4x4 for text LoRA, 1x16 for the VLM walkthroughs.
+  const isVision = model.modality !== 'text'
+  const resolvedEpochs = epochs ?? (isVision ? 4 : 2)
+  const resolvedBatch = batch ?? (isVision ? 1 : 4)
+  const resolvedAccum = gradAccum ?? (isVision ? 16 : 4)
   if (seqLen > model.contextTokens) {
     warnings.push(
       `maxSeqLen ${seqLen} exceeds ${model.displayName}'s trained context of ${model.contextTokens}. ` +
@@ -112,13 +118,17 @@ export function buildRecipe(options) {
   const resolved = {
     method,
     seqLen,
-    epochs,
+    epochs: resolvedEpochs,
     lr: lr ?? defaultLearningRate(model, method),
-    batch,
-    gradAccum,
+    batch: resolvedBatch,
+    gradAccum: resolvedAccum,
     loraRank,
+    loraAlpha: loraRank * 2,
     downsample: downsample ?? model.vision?.defaultDownsample,
   }
+
+  const rateNote = learningRateNote(model, method)
+  if (rateNote !== undefined) warnings.push(rateNote)
 
   if (toolchain === 'trl') return trlRecipe({ model, resolved, dataPath, outputDir, warnings })
   if (toolchain === 'llamafactory') return llamafactoryRecipe({ model, resolved, dataPath, outputDir, warnings })
@@ -126,8 +136,13 @@ export function buildRecipe(options) {
 }
 
 /** Sequence length a model's own docs use for fine-tuning. */
-function defaultSeqLen(model) {
+export function defaultSeqLen(model) {
   if (model.modality !== 'text') return 4096
+  // The documented recipes are specific: MiniCPM5's TRL recipe trains at 2048,
+  // and the MiniCPM4.1 example uses model_max_length 1024. A single 4096 default
+  // quietly over-allocated VRAM against both.
+  if (model.family === 'minicpm5') return 2048
+  if (model.family === 'minicpm4' || model.family === 'minicpm41') return 1024
   return Math.min(4096, model.contextTokens)
 }
 
@@ -138,16 +153,27 @@ function defaultSeqLen(model) {
  * uses a smaller one again because the vision tower is unfrozen.
  */
 function defaultLearningRate(model, method) {
+  // 5e-6 is what the VLM walkthroughs use, and they all fine-tune the full model.
+  // No VLM LoRA rate is published, so the value is kept but labelled as borrowed
+  // rather than presented as a LoRA tuning recommendation.
   if (model.modality !== 'text') return 5e-6
   if (method === 'full') return 1e-5
   return 2e-4
 }
 
+/** A caveat when a default is borrowed from a different training regime. */
+function learningRateNote(model, method) {
+  if (model.modality === 'text' || method === 'full') return undefined
+  return (
+    '5e-6 is the documented full-parameter VLM rate; no VLM LoRA rate is published. ' +
+    'LoRA tolerates more, so budget a short sweep instead of trusting this number.'
+  )
+}
+
 /** LoRA target modules for a decoder-only transformer. */
-function targetModules(model) {
-  if (model.modality !== 'text') {
-    return ['q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj']
-  }
+function targetModules() {
+  // Identical for text and vision: the vision tower is not a LoRA target, so the
+  // language stack's projections are the whole list.
   return ['q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj']
 }
 
@@ -300,9 +326,12 @@ function llamafactoryRecipe({ model, resolved, dataPath, outputDir, warnings }) 
   const isVision = model.modality !== 'text'
   const datasetName = 'minicpm_sft'
 
+  // `file_name` is resolved relative to `dataset_dir`, so pairing the full path
+  // with its own directory produced ./data/./data/train.jsonl.
+  const datasetDir = dirnameOf(dataPath)
   const datasetInfo = {
     [datasetName]: {
-      file_name: dataPath,
+      file_name: basenameOf(dataPath),
       formatting: 'sharegpt',
       columns: isVision
         ? { messages: 'messages', images: 'images' }
@@ -343,7 +372,7 @@ function llamafactoryRecipe({ model, resolved, dataPath, outputDir, warnings }) 
     '',
     '### dataset',
     `dataset: ${datasetName}`,
-    `dataset_dir: ${dirnameOf(dataPath)}`,
+    `dataset_dir: ${datasetDir}`,
     `template: ${template ?? 'REPLACE_ME'}`,
     `cutoff_len: ${resolved.seqLen}`,
     'preprocessing_num_workers: 8',
@@ -364,8 +393,20 @@ function llamafactoryRecipe({ model, resolved, dataPath, outputDir, warnings }) 
     'lr_scheduler_type: cosine',
     'warmup_ratio: 0.05',
     'bf16: true',
-    'max_grad_norm: 1.0',
+    // The V4.6 VLM walkthrough uses these values; they are not what the text
+    // recipes use, so apply them only where they were documented.
+    isVision ? 'max_grad_norm: 1000' : 'max_grad_norm: 1.0',
   )
+
+  if (isVision) {
+    lines.push('weight_decay: 0.1', 'adam_beta2: 0.95')
+  }
+
+  if (resolved.method !== 'full') {
+    // LLaMA-Factory defaults lora_alpha to the rank; the documented recipe uses
+    // alpha = 2 x rank, so state it instead of inheriting a different scaling.
+    lines.splice(lines.indexOf(`lora_rank: ${resolved.loraRank}`) + 1, 0, `lora_alpha: ${resolved.loraAlpha}`)
+  }
 
   if (isVision && resolved.downsample !== undefined) {
     warnings.push(
@@ -374,12 +415,13 @@ function llamafactoryRecipe({ model, resolved, dataPath, outputDir, warnings }) 
     )
   }
   warnings.push(
-    'merge the dataset_info.json entry into LLaMA-Factory/data/dataset_info.json; it is not read from an arbitrary path.',
+    `The recipe emits dataset_info.json beside the training file (${datasetDir}); LLaMA-Factory reads it from ` +
+    '`dataset_dir`. If you already have one there, merge this entry into it rather than replacing it.',
   )
 
   return {
     files: [
-      { path: `${datasetName}.dataset_info.json`, content: `${JSON.stringify(datasetInfo, null, 2)}\n` },
+      { path: `${datasetDir === '.' ? '' : `${datasetDir}/`}dataset_info.json`, content: `${JSON.stringify(datasetInfo, null, 2)}\n` },
       { path: `${model.id}.train.yaml`, content: `${lines.join('\n')}\n` },
     ],
     commands: [
@@ -423,9 +465,12 @@ function msSwiftRecipe({ model, resolved, dataPath, outputDir, warnings }) {
 
   if (isVision) {
     flags.push('--freeze_vit false')
-    if (resolved.downsample !== undefined) {
-      flags.push('--add_non_thinking_prefix false')
-    }
+    // The V4.6 walkthrough sets this to true: it appends the non-thinking prefix
+    // to assistant turns. It was emitted as false, and only when a downsample
+    // mode happened to be set, which is unrelated.
+    flags.push('--add_non_thinking_prefix true')
+    flags.push('--loss_scale ignore_empty_think')
+    flags.push('--enable_channel_loss True')
   }
   if (resolved.method === 'qlora') {
     flags.push('--quant_bits 4')
@@ -447,6 +492,12 @@ ${flags.map((flag) => `  ${flag}`).join(' \\\n')}
 echo "adapter/checkpoint written to \${OUTPUT_DIR}"
 `
 
+  if (modelType === 'REPLACE_ME' || template === 'REPLACE_ME') {
+    warnings.push(
+      `The catalog does not record ${model.displayName}'s ms-swift model_type/template, so the script contains ` +
+      'REPLACE_ME. Confirm both against the model card before running; a wrong template trains on the wrong layout.',
+    )
+  }
   warnings.push(
     'The ms-swift dataset must already be in ms-swift format (messages + images); ' +
     'convert with `swift export --to swift` or validate it with minicpm_check_dataset first.',
@@ -468,4 +519,9 @@ echo "adapter/checkpoint written to \${OUTPUT_DIR}"
 function dirnameOf(path) {
   const index = path.lastIndexOf('/')
   return index === -1 ? '.' : path.slice(0, index)
+}
+
+function basenameOf(path) {
+  const index = path.lastIndexOf('/')
+  return index === -1 ? path : path.slice(index + 1)
 }

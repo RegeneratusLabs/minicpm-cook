@@ -25,7 +25,57 @@ Sources: [docs/finetune/](https://github.com/OpenBMB/MiniCPM/tree/main/docs/fine
 [MiniCPM4.1 finetune guide](https://openbmb.cn/docs/en/guides/minicpm-text/minicpm4.1-and-minicpm4/finetune),
 [MiniCPM-V 4.6 finetune guide](https://openbmb.cn/docs/en/guides/minicpm-v/minicpm-v-4.6/finetune).
 
-## 2. Dataset schemas
+## 2. Where the data comes from
+
+The catalog in [`datasets.md`](datasets.md) is generated from `data/datasets.json` and
+lists the OpenBMB-published sources a fine-tune can realistically use. Three things
+about it are worth internalising before you download anything.
+
+**Tier is a quality grade, not a stage.** OpenBMB's L0–L4 framework ranks *data
+quality*, so both `UltraData-SFT-2605` (chat records) and `Ultra-FineWeb-L3`
+(documents) are L3. Only the first is SFT data. `sftReady` in the catalog is the
+field that answers "can this go into a trainer", and it is what
+`minicpm_recipe(dataset=…)` checks.
+
+**Most of the corpus is the wrong size for you.** The L1/L2 pre-training releases
+(`DCAD-2000` at 46.72 TB, `Ultra-FineWeb` at ~1 T tokens) exist to train a model
+from scratch, not to adapt one on one GPU. A LoRA run is 1 k–100 k samples.
+
+**Licence checked is not licence permissive.** `UltraData-SFT-2605` and
+`Ultra-FineWeb-L3` are Apache-2.0 with an extra clause forbidding re-hosting the
+data. You may train on them; you may not mirror them. The catalog records both
+facts separately (`licenceVerified`, `redistributable`).
+
+Practical starting points, in the order most people want them:
+
+| You have | Use |
+| --- | --- |
+| Your own task data | anything in `{"messages": [...]}` shape — the format every recipe here expects |
+| A domain but no data | `UltraData-SFT-2605`, one domain config, converted to messages |
+| A tool-use or agent goal | `UltraData-SFT-Agent-2609` trajectories |
+| Preference pairs | `UltraFeedback` or your own — for DPO, not SFT |
+
+```bash
+# what is available, and whether the records are SFT-shaped
+minicpm-cook call minicpm_catalog --arg datasets=true
+# check your conversion against the model you are training
+minicpm-cook call minicpm_check_dataset --arg path=data/train.jsonl --arg modelId=minicpm5-2b
+```
+
+## 3. Setting the training file into a recipe
+
+`minicpm_recipe` takes the model's dataset by id so the loader, the shape warning
+and the licence note travel with the config:
+
+```bash
+minicpm-cook call minicpm_recipe --arg modelId=minicpm5-2b --arg dataset=ultradata-sft-2605
+```
+
+That prints the exact `load_dataset(...)` line, warns when the records are not
+chat-shaped, and refuses to pretend a 46 TB corpus is a fine-tuning input. Nothing
+is downloaded: the recipe is text, and you run it.
+
+## 4. Dataset schemas
 
 Text SFT — the shape OpenBMB's official finetune code consumes:
 
@@ -67,7 +117,7 @@ DPO (LLaMA-Factory):
 
 KTO scores rather than compares: `{"messages": [...], "label": true}`.
 
-## 3. The settings that decide whether a run converges
+## 5. The settings that decide whether a run converges
 
 ### Assistant-only loss
 
@@ -85,8 +135,10 @@ Source: [docs/finetune/trl.md](https://github.com/OpenBMB/MiniCPM/blob/main/docs
 
 ### Packing
 
-OpenBMB states plainly that packed training is broken with the current
-`transformers` on these models. `packing=False` / `--packing false`.
+OpenBMB disables packing in every published recipe. The stated reason in the V4.6
+walkthrough is a `transformers` issue with the Qwen3.5-series backbone, not a
+property of MiniCPM5 itself — but the setting is `packing=False` /
+`--packing false` throughout, and none of the recipes here enables it.
 
 ### Vision tower
 
@@ -101,7 +153,7 @@ V4.6/V4.7 support two compression ratios, `4x` and `16x`, selected by the
 benchmark shows the difference: 51.8 → 83.1 (4x, fine-tuned) versus 46.5 → 78.4
 (16x, fine-tuned) Acc@0.
 
-## 4. Hyperparameters, as documented
+## 6. Hyperparameters, as documented
 
 | Setting | MiniCPM-V 4.6 (official walkthrough) | MiniCPM5 TRL (official recipe) |
 | --- | --- | --- |
@@ -123,7 +175,7 @@ Sources: [V4.6 finetune](https://openbmb.cn/docs/en/guides/minicpm-v/minicpm-v-4
 [TRL recipe](https://github.com/OpenBMB/MiniCPM/blob/main/docs/finetune/trl.md),
 [MiniCPM4.1 finetune](https://openbmb.cn/docs/en/guides/minicpm-text/minicpm4.1-and-minicpm4/finetune).
 
-## 5. Memory
+## 7. Memory
 
 OpenBMB publishes these floors:
 
@@ -140,7 +192,7 @@ sequence length, batch, optimizer, checkpointing and offload policy. The compute
 figure is labelled ESTIMATE and the official floor is reported alongside it as the
 safe bound.
 
-## 6. Merging
+## 8. Merging
 
 ```python
 merged = model.merge_and_unload()
@@ -151,7 +203,7 @@ tok.save_pretrained(out)     # the ORIGINAL tokenizer
 For a VLM, merge only the language stack. The vision tower is not a LoRA target,
 and a generic merge path can corrupt the projector.
 
-## 7. Known failure modes
+## 9. Known failure modes
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
@@ -166,7 +218,7 @@ and a generic merge path can corrupt the projector.
 | `transformers` version reverts | Installing a training stack after the pinned version | Reinstall the pinned `transformers` last |
 | DeepSpeed ZeRO-3 hang on small models | ZeRO-3 on a model that fits | Use ZeRO-2 |
 
-## 8. Evaluation
+## 10. Evaluation
 
 Official benchmark suites used in the model cards: C-Eval, CMMLU, MMLU, GSM8K,
 HumanEval for text; MMMU, OCRBench, MathVista for vision.

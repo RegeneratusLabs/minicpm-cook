@@ -30,6 +30,13 @@ const SERVER_PATH = join(ROOT, 'mcp', 'server.mjs')
 const SKILLS_ROOT = new URL('../plugin/skills/', import.meta.url)
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
+// `minicpm-cook list | head` is ordinary usage. Without this, closing the pipe
+// early surfaces as an unhandled EPIPE stack trace instead of a clean exit.
+process.stdout.on('error', (error) => {
+  if (error.code === 'EPIPE') process.exit(0)
+  throw error
+})
+
 const USAGE = `minicpm-cook ${VERSION} — OpenBMB MiniCPM tools from any harness
 
 Usage
@@ -48,7 +55,7 @@ Commands
 
 Examples
   minicpm-cook call minicpm_catalog '{"family":"minicpm-v"}' --json
-  minicpm-cook call minicpm_plan --arg modelId=minicpm5-2b --arg gpuVramGb=24
+  minicpm-cook call minicpm_plan --arg modelId=minicpm5-2b --arg vramGb=24
   minicpm-cook setup --target claude,cursor --write
   minicpm-cook mcp          # what an MCP client runs
 
@@ -143,6 +150,19 @@ async function callTool(argv) {
   const tool = toolkit.tool(name)
   if (tool === undefined) {
     process.stderr.write(`unknown tool "${name}". Known: ${toolkit.tools.map((entry) => entry.name).join(', ')}\n`)
+    return 2
+  }
+
+  // Reject unknown keys instead of letting them fall through to a default. A
+  // misspelled `gpuVramGb` used to produce a confident 24 GB plan for an 8 GB
+  // card because the real parameter is `vramGb` and the extra key was ignored.
+  const declared = tool.parameters?.properties ?? {}
+  const unknown = Object.keys(input).filter((key) => !(key in declared))
+  if (unknown.length > 0) {
+    process.stderr.write(
+      `unknown argument(s) for ${name}: ${unknown.join(', ')}\n` +
+      `Known: ${Object.keys(declared).join(', ')}\n`,
+    )
     return 2
   }
 

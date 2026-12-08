@@ -36,7 +36,11 @@ harness's own shell and file tools.
 
 ## Data
 
-`data/models.json` is the single source of truth. It records, per model: ids on
+`data/models.json` (models) and `data/datasets.json` (curated training data) are
+the reviewed sources of truth; `data/` is copied verbatim to
+`plugin/data/` at packaging time because the bundle reads it relative to itself,
+and `npm run validate` (and the test suite) fail if the two ever differ. It
+records, per model: ids on
 Hugging Face and ModelScope, parameter count, modality, context length, licence
 **with the URL it was read from**, per-framework minimum versions and template
 strings, and a `confidence` flag. Entries whose facts could not be confirmed are
@@ -61,7 +65,7 @@ The agent should call `minicpm_plan`, then `minicpm_recipe`, then
 ## Verifying
 
 ```bash
-npm test                            # 72 tests incl. MCP protocol and CLI
+npm test                            # 95 tests incl. MCP protocol, CLI and host contract
 node scripts/validate-data.mjs      # catalog schema and referential integrity
 node scripts/check-upstream.mjs     # drift against OpenBMB's repository
 node bin/minicpm-cook.mjs setup     # per-harness registration preview

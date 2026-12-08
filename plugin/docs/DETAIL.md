@@ -3,7 +3,7 @@
 ## Why this exists
 
 OpenBMB publishes a lot: a docs site, per-model fine-tuning guides, deployment
-pages for ten backends, sixteen Agent Skills, and a separate vision cookbook.
+pages for ten backends, four Agent Skills, and a separate vision cookbook.
 None of it is a catalog. The facts a user needs before starting — which
 framework version supports this model, what template string it wants, whether
 its licence allows redistribution — are spread across pages that are organized
@@ -15,7 +15,9 @@ This bundle answers the questions in the order they come up.
 
 1. **Choose.** `minicpm_catalog` filters the family by size, modality, licence, or
    backend support. The result is one line per model, with the backend that
-   actually works for it.
+   actually works for it. `datasets: true` returns the curated training-data
+   sources instead, with tier, stage, record shape and licence terms — the
+   question that follows "which model".
 2. **Plan.** `minicpm_plan` resolves a model (by id, or from a family and
    modality), estimates memory for the stated GPUs, chooses a framework and
    method, lists version floors, and returns an ordered path. When the requested
@@ -25,7 +27,9 @@ This bundle answers the questions in the order they come up.
    per-record problems with fixes: a record with no assistant turn, an unexpanded
    `*.jpg` glob, a message list that ends on a user turn, or a record that
    silently exceeds the token budget.
-4. **Generate.** `minicpm_recipe` emits a complete config — a TRL script with the
+4. **Generate.** `minicpm_recipe` emits a complete config, including the file
+   bodies so the agent can save them, and takes `dataset: "<id>"` to put the
+   matching `load_dataset` line and its caveats beside the config — a TRL script with the
    assistant-only-loss template patch, a LLaMA-Factory YAML with the right
    `template` string, or an ms-swift launch script with the right `model_type`.
 5. **Check the host.** `minicpm_doctor` runs one bounded, read-only probe and
@@ -41,7 +45,7 @@ This bundle answers the questions in the order they come up.
 
 - **It does not write files.** Generated recipes are returned as text so the
   harness's own file tools decide where they land and under which policy.
-- **It does not vendor OpenBMB's skills.** Upstream's sixteen skills are already
+- **It does not vendor OpenBMB's skills.** Upstream's four skills are already
   in a compatible format; copying them here would guarantee drift. Point a
   filesystem skill provider at a clone instead.
 - **It does not store VRAM as fact.** The numbers depend on sequence length,

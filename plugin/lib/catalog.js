@@ -86,6 +86,38 @@ export function resolveModel(catalog, filter = {}) {
 }
 
 /**
+ * Whether a catalog entry claims support for a framework.
+ *
+ * Serving backends record an explicit `supported` boolean. Fine-tuning
+ * toolchains record a `template` or `modelType` instead and leave `supported`
+ * unset, so a strict `=== true` test made every one of them invisible to the
+ * filter: `framework=llamafactory` matched 0 of its 14 entries.
+ *
+ * @param model catalog entry.
+ * @param framework framework key, e.g. `vllm` or `llamafactory`.
+ * @returns whether the model is documented for that framework.
+ */
+export function frameworkSupported(model, framework) {
+  const entry = model.frameworks?.[normalizeFramework(framework)]
+  if (entry === undefined || entry === null) return false
+  if (entry.supported === false) return false
+  if (entry.supported === true) return true
+  // A recorded template, model type or version floor is a documented path.
+  return typeof entry.template === 'string' || typeof entry.modelType === 'string' || typeof entry.minVersion === 'string'
+}
+
+/**
+ * Catalog keys use underscores (`ms_swift`), callers type hyphens (`ms-swift`).
+ * Accept both rather than silently matching nothing.
+ *
+ * @param framework a framework name in either spelling.
+ * @returns the catalog's spelling.
+ */
+export function normalizeFramework(framework) {
+  return String(framework).toLowerCase().replace(/-/gu, '_')
+}
+
+/**
  * Query the catalog with a filter.
  * @returns matching models, newest first within a family.
  */
@@ -106,7 +138,7 @@ export function queryModels(catalog, filter = {}) {
       if (modality !== 'any' && model.modality !== modality) return false
       if (typeof maxParamsB === 'number' && model.paramsB > maxParamsB) return false
       if (license !== undefined && model.license !== license) return false
-      if (framework !== undefined && model.frameworks?.[framework]?.supported !== true) return false
+      if (framework !== undefined && !frameworkSupported(model, framework)) return false
       if (needle.length > 0) {
         const haystack = [
           model.id, model.displayName, model.family, model.modality,

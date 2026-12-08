@@ -60,12 +60,21 @@ test('call accepts repeated --arg flags, parsing scalars', () => {
   const value = JSON.parse(cli([
     'call', 'minicpm_plan',
     '--arg', 'modelId=minicpm5-2b',
-    '--arg', 'gpuVramGb=24',
+    '--arg', 'vramGb=8',
     '--json',
   ]))
   assert.equal(value.model, 'minicpm5-2b')
-  assert.equal(value.hardware.vramGb, 24)
+  // 8, not the 24 default: this asserts the flag is read rather than that the
+  // default happens to match what the test passed.
+  assert.equal(value.hardware.vramGb, 8)
   assert.equal(value.training.estimate, true)
+})
+
+test('call rejects an unknown argument instead of silently defaulting', () => {
+  // `gpuVramGb` was documented for months; it is not a parameter.
+  const result = cliStatus(['call', 'minicpm_plan', '--arg', 'modelId=minicpm5-2b', '--arg', 'gpuVramGb=8'])
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /unknown argument/u)
 })
 
 test('call renders a summary by default', () => {

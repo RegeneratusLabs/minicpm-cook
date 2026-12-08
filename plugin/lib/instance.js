@@ -20,8 +20,10 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 import { loadCatalog } from './catalog.js'
+import { loadDatasets } from './datasets.js'
 import { loadSkills } from './skills.js'
 import { createNodeShell } from './shell.js'
+import { lossless } from './toolkit.js'
 import { createCatalogTool } from './tools/catalog.js'
 import { createPlanTool } from './tools/plan.js'
 import { createRecipeTool } from './tools/recipe.js'
@@ -48,8 +50,9 @@ export const SKILLS_URL = new URL('../skills/', import.meta.url)
  * @param options.cwd directory relative paths resolve against.
  * @returns { catalog, tools, tool(name), skills, skill(name) }.
  */
-export function createToolkit({ catalog, getShell, readText, fileExists, cwd = process.cwd() } = {}) {
+export function createToolkit({ catalog, datasets, getShell, readText, fileExists, cwd = process.cwd() } = {}) {
   const loaded = catalog ?? loadCatalog()
+  const loadedDatasets = datasets ?? loadDatasets()
   const read = readText ?? ((path) => readFile(resolve(cwd, path), 'utf8'))
   const exists = fileExists ?? ((path) => {
     try {
@@ -68,23 +71,43 @@ export function createToolkit({ catalog, getShell, readText, fileExists, cwd = p
   })
 
   const tools = [
-    createCatalogTool({ catalog: loaded }),
-    createPlanTool({ catalog: loaded }),
-    createRecipeTool({ catalog: loaded }),
-    createCheckDatasetTool({ catalog: loaded, readText: read, fileExists: exists }),
+    createCatalogTool({ catalog: loaded, datasets: loadedDatasets }),
+    createPlanTool({ catalog: loaded, datasets: loadedDatasets }),
+    createRecipeTool({ catalog: loaded, datasets: loadedDatasets }),
+    createCheckDatasetTool({ catalog: loaded, datasets: loadedDatasets, readText: read, fileExists: exists }),
     createDoctorTool({ catalog: loaded, getShell: shellFor }),
     createServeTool({ catalog: loaded }),
     createPublishTool({ catalog: loaded }),
-  ]
+  ].map(withLosslessValue)
 
   const skills = loadSkills(SKILLS_URL)
 
   return {
     catalog: loaded,
+    datasets: loadedDatasets,
     tools,
     tool: (name) => tools.find((candidate) => candidate.name === name),
     skills,
     skill: (name) => skills.find((candidate) => candidate.name === name),
+  }
+}
+
+/**
+ * Wrap a tool so its canonical value is lossless JSON.
+ *
+ * Applied here rather than in each tool: a host that rejects `undefined` (DSH
+ * does) would otherwise fail the call outright, and the CLI and MCP adapters
+ * share this assembly so they inherit the same guarantee.
+ *
+ * @param tool a tool definition.
+ * @returns the same tool with a lossless `execute`.
+ */
+function withLosslessValue(tool) {
+  return {
+    ...tool,
+    async execute(args, context) {
+      return lossless(await tool.execute(args, context))
+    },
   }
 }
 

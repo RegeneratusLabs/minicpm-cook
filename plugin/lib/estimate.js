@@ -20,6 +20,41 @@
 /** Conservative default for models whose shape the catalog does not record. */
 const FALLBACK_SHAPE = { layers: 32, hiddenSize: 4096, kvHeads: 8, headDim: 128 }
 
+/**
+ * Where the architecture numbers came from.
+ *
+ * Only one catalog entry currently records layers/kvHeads/headDim. Substituting
+ * a single default for the rest is unavoidable, but it must not be presented as
+ * a per-model measurement: the KV figure and the fit decision both move with it.
+ *
+ * @returns 'catalog' when this model's shape is recorded, else 'fallback'.
+ */
+export function shapeSource(model) {
+  const complete = ['layers', 'kvHeads', 'headDim'].every((key) => Number.isFinite(model?.[key]))
+  return complete ? 'catalog' : 'fallback'
+}
+
+/**
+ * Split one total across devices the way the requested strategy actually does.
+ *
+ * Dividing every term by the device count assumes tensor parallelism. Plain DDP
+ * (what the LLaMA-Factory recipe emits) replicates weights, optimizer state and
+ * gradients on every device, so an 8B LoRA on 3x8 GB does not fit just because
+ * 18 GB / 3 = 6 GB.
+ *
+ * @param sharding 'ddp' | 'zero2' | 'zero3' | 'tp' | 'replicated'.
+ * @returns bytes resident on the busiest device.
+ */
+export function perDeviceBytes({ sharding = 'ddp', gpuCount = 1, weights = 0, optimizer = 0, gradients = 0, activations = 0, overhead = 0 }) {
+  const devices = Math.max(1, gpuCount)
+  if (devices === 1) return weights + optimizer + gradients + activations + overhead
+  if (sharding === 'zero3') return (weights + optimizer + gradients) / devices + activations + overhead
+  if (sharding === 'zero2') return weights + (optimizer + gradients) / devices + activations + overhead
+  if (sharding === 'tp') return (weights + optimizer + gradients + activations) / devices + overhead
+  // ddp / replicated: every device holds a full copy.
+  return weights + optimizer + gradients + activations + overhead
+}
+
 /** Bytes resident per parameter, by storage strategy. */
 export const BYTES_PER_WEIGHT = Object.freeze({
   bf16: 2,
@@ -46,6 +81,9 @@ function dtypeBytes(dtype) {
   if (dtype === 'fp32') return 4
   return 2
 }
+
+/** Bytes in a decimal gigabyte — what a vendor's "24 GB" card label means. */
+const BYTES_PER_GB = 1e9
 
 /**
  * Estimate resident bytes for the KV cache.
@@ -94,6 +132,7 @@ export function estimateTraining(options) {
     gradientCheckpointing = true,
     gpuCount = 1,
     vramGb = 24,
+    sharding = 'ddp',
   } = options
 
   const shape = {
@@ -124,16 +163,18 @@ export function estimateTraining(options) {
     batch * Math.min(seqLen, 32768) * shape.hiddenSize * shape.layers *
     bytesPerElement * recomputeFactor
 
-  const overhead = 2 * 1024 ** 3
+  const overhead = 2 * BYTES_PER_GB
 
   const totalBytes = weights + optimizer + gradients + activations + overhead
-  const perGpuBytes = totalBytes / Math.max(1, gpuCount)
-  const availableBytes = vramGb * 1024 ** 3
+  const perGpuBytes = perDeviceBytes({ sharding, gpuCount, weights, optimizer, gradients, activations, overhead })
+  const availableBytes = vramGb * BYTES_PER_GB
   const headroomBytes = availableBytes - perGpuBytes
 
   return {
     estimate: true,
     method,
+    sharding,
+    shapeSource: shapeSource(model),
     seqLen,
     batch,
     gpuCount,
@@ -151,7 +192,7 @@ export function estimateTraining(options) {
     fits: headroomBytes >= 0,
     // Below ~1.5 GB of slack a run usually OOMs on fragmentation, not on the
     // model itself, so call this tight rather than fitting.
-    tight: headroomBytes >= 0 && headroomBytes < 1.5 * 1024 ** 3,
+    tight: headroomBytes >= 0 && headroomBytes < 1.5 * BYTES_PER_GB,
     utilizations: {
       totalParams,
       activeParams,
@@ -173,19 +214,22 @@ export function estimateInference(options) {
     gpuCount = 1,
     vramGb = 24,
     dtype = 'bf16',
+    sharding = 'tp',
   } = options
 
   const bytesPerWeight = BYTES_PER_WEIGHT[quant] ?? BYTES_PER_WEIGHT.bf16
   const weights = model.paramsB * 1e9 * bytesPerWeight
   const kv = kvCacheBytes(model, seqLen, batch, dtype)
-  const overhead = 1.5 * 1024 ** 3
+  const overhead = 1.5 * BYTES_PER_GB
   const totalBytes = weights + kv + overhead
-  const perGpuBytes = totalBytes / Math.max(1, gpuCount)
-  const availableBytes = vramGb * 1024 ** 3
+  const perGpuBytes = perDeviceBytes({ sharding, gpuCount, weights, activations: kv, overhead })
+  const availableBytes = vramGb * BYTES_PER_GB
 
   return {
     estimate: true,
     quant,
+    sharding,
+    shapeSource: shapeSource(model),
     seqLen,
     batch,
     gpuCount,
@@ -220,9 +264,9 @@ export function estimateTokens(text) {
 
 /** Format bytes as a human string. */
 export function formatGb(bytes) {
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+  return `${(bytes / BYTES_PER_GB).toFixed(1)} GB`
 }
 
 function roundGb(bytes) {
-  return Math.round((bytes / 1024 ** 3) * 10) / 10
+  return Math.round((bytes / BYTES_PER_GB) * 10) / 10
 }

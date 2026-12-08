@@ -14,8 +14,10 @@ gets, and how to register the tool set in one step.
 | **CLI** | `bin/minicpm-cook.mjs` | Any agent with a shell tool, scripts, CI, humans |
 | **DSH bundle** | `plugin/` | DeepSeek Harness: native tool + skill registration |
 
-All three call the same functions. There is no second copy of the logic and no
-generated mirror to keep in sync.
+All three call the same functions, so there is no second copy of the logic. The
+catalog is the one deliberate exception: the bundle needs a copy beside itself,
+so `data/models.json` is copied to `plugin/data/models.json` and the build fails
+if the two differ.
 
 ```
 data/models.json  ──►  plugin/lib/  (catalog · plan · recipe · validate · serve · publish)
@@ -148,7 +150,8 @@ harness that can run bash but not MCP.
 minicpm-cook list                                   # the seven tools
 minicpm-cook list --json                            # full JSON Schemas
 minicpm-cook call minicpm_catalog '{"family":"minicpm-v"}'
-minicpm-cook call minicpm_plan --arg modelId=minicpm5-2b --arg gpuVramGb=24
+minicpm-cook call minicpm_catalog '{"datasets":true,"sftReady":true}'   # what to train on
+minicpm-cook call minicpm_plan --arg modelId=minicpm5-2b --arg vramGb=24
 minicpm-cook call minicpm_check_dataset --arg path=./train.jsonl --json
 minicpm-cook skills                                 # the four skills
 minicpm-cook skills minicpm-finetune                # one skill body
@@ -219,7 +222,7 @@ release is intended. Once published, `npx -y minicpm-cook-mcp` becomes a valid
 ## Verifying
 
 ```bash
-npm test                # 72 tests: tools, CLI, MCP protocol, shell adapter, setup
+npm test                # 95 tests: tools, CLI, MCP protocol, shell adapter, setup, host contract
 npm run validate        # catalog schema and referential integrity
 npm run render          # regenerate docs/models.md
 ```

@@ -37,8 +37,8 @@ jobs:
       - name: Check the rendered catalog is up to date
         run: |
           node scripts/render-catalog.mjs
-          git diff --exit-code docs/models.md \
-            || (echo "::error::docs/models.md is stale - run 'npm run render' and commit" && exit 1)
+          git diff --exit-code docs/models.md docs/datasets.md \
+            || (echo "::error::a generated doc is stale - run 'npm run render' and commit" && exit 1)
 
   python-recipe:
     # The generated TRL recipe must at least parse. Torch is not installed, so

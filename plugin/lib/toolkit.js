@@ -71,6 +71,97 @@ export function clip(value, max = 1200) {
 }
 
 /**
+ * Make a tool value lossless JSON.
+ *
+ * The harness rejects a result that is not lossless JSON — `undefined` is not a
+ * JSON value, so a declared-but-absent optional field becomes an
+ * `INVALID_TOOL_OUTPUT` failure rather than a missing key. Dropping those keys
+ * here keeps the canonical value honest: absent means absent, not "present and
+ * undefined". Non-finite numbers are treated the same way, because JSON has no
+ * representation for them either.
+ *
+ * @param value any tool result.
+ * @returns the same data with undefined-valued keys removed, recursively.
+ */
+export function lossless(value) {
+  if (value === null) return null
+  const type = typeof value
+  if (type === 'string' || type === 'boolean') return value
+  if (type === 'number') {
+    // JSON has no -0 or non-finite numbers. The harness rejects -0 outright and
+    // has no representation for NaN/Infinity, so normalise both here.
+    if (Object.is(value, -0)) return 0
+    return Number.isFinite(value) ? value : null
+  }
+  if (type === 'object') {
+    // Mirror JSON.stringify for objects that define their own JSON form: without
+    // this a Date would flatten to {} instead of its ISO string.
+    if (typeof value.toJSON === 'function') return lossless(value.toJSON())
+    if (Array.isArray(value)) {
+      // Keep positions: a dropped array slot would change indices a caller reads.
+      return value.map((item) => (item === undefined ? null : lossless(item)))
+    }
+    const out = {}
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined) continue
+      out[key] = lossless(item)
+    }
+    return out
+  }
+  return null
+}
+
+/** Fence language for a generated file, so the body renders as code. */
+function languageFor(path) {
+  const lower = String(path).toLowerCase()
+  if (lower.endsWith('.py')) return 'python'
+  if (lower.endsWith('.json')) return 'json'
+  if (lower.endsWith('.yaml') || lower.endsWith('.yml')) return 'yaml'
+  if (lower.endsWith('.sh')) return 'bash'
+  if (lower.endsWith('.md')) return 'markdown'
+  if (lower.endsWith('.toml')) return 'toml'
+  return ''
+}
+
+/**
+ * Render generated file bodies into the model-visible summary.
+ *
+ * The canonical value carries the files, but a host only shows the model what
+ * `render()` returns — so listing file names alone meant the agent could not
+ * save the config it had just asked for. Bodies are included under an explicit
+ * budget: a truncated body is marked, and the full text stays in the tool value.
+ *
+ * @param files [{ path, content }].
+ * @param options.maxTotal total characters across all bodies.
+ * @param options.maxFile characters per body.
+ * @returns lines to append to a summary.
+ */
+export function fileBlocks(files, { maxTotal = 14000, maxFile = 6000 } = {}) {
+  const list = Array.isArray(files) ? files : []
+  const lines = []
+  let remaining = maxTotal
+  for (let index = 0; index < list.length; index += 1) {
+    const file = list[index]
+    if (remaining <= 0) {
+      lines.push('', `… ${list.length - index} more file(s) omitted to keep the reply small; the full set is in the tool value.`)
+      break
+    }
+    const content = String(file.content ?? '')
+    const budget = Math.min(maxFile, remaining)
+    const shown = content.length <= budget
+      ? content
+      : `${content.slice(0, budget)}\n… [${content.length - budget} more characters — the full content is in the tool value]`
+    // The fence must be longer than the longest backtick run inside the body,
+    // or the block closes early and the rest renders as prose.
+    const longestRun = Math.max(0, ...(content.match(/`+/gu) ?? []).map((run) => run.length))
+    const fence = '`'.repeat(Math.max(3, longestRun + 1))
+    lines.push('', `--- ${file.path} ---`, `${fence}${languageFor(file.path)}`, shown, fence)
+    remaining -= Math.min(content.length, budget)
+  }
+  return lines
+}
+
+/**
  * Make a renderer total.
  *
  * The harness calls `render` on a live card and on a replayed one; a renderer

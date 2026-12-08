@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/minicpm-cook/datasets.schema.json",
+  "title": "MiniCPM cook training-data catalog",
+  "type": "object",
+  "required": ["schemaVersion", "generatedAt", "upstream", "datasets"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "generatedAt": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "notes": { "type": "array", "items": { "type": "string" } },
+    "upstream": {
+      "type": "object",
+      "required": ["framework", "catalog"],
+      "additionalProperties": true,
+      "properties": {
+        "framework": { "type": "string" },
+        "catalog": { "type": "string", "pattern": "^https?://" },
+        "paper": { "type": "string", "pattern": "^https?://" },
+        "toolkit": { "type": "string", "pattern": "^https?://" }
+      }
+    },
+    "datasets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "id", "name", "tier", "stage", "sftReady", "recordSchema", "size",
+          "languages", "licence", "licenceVerified", "redistributable",
+          "licenceNotes", "route", "why", "url", "confidence"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
+          "name": { "type": "string", "minLength": 1 },
+          "tier": { "type": "string", "enum": ["L0", "L1", "L2", "L3", "L4"] },
+          "stage": { "type": "string", "enum": ["pretrain", "sft", "sft-agent", "preference", "rl"] },
+          "sftReady": { "type": "boolean" },
+          "recordSchema": { "type": "string", "minLength": 1 },
+          "size": { "type": "string", "minLength": 1 },
+          "languages": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "licence": { "type": "string", "minLength": 1 },
+          "licenceVerified": { "type": "boolean" },
+          "redistributable": { "type": "boolean" },
+          "licenceNotes": { "type": "string", "minLength": 1 },
+          "licenceUrl": { "type": ["string", "null"], "pattern": "^https?://" },
+          "route": { "type": "string", "enum": ["huggingface", "modelscope", "github", "upstream"] },
+          "repository": { "type": ["string", "null"] },
+          "loadHint": { "type": ["string", "null"] },
+          "configs": { "type": "array", "items": { "type": "string" } },
+          "why": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "pattern": "^https?://" },
+          "confidence": { "type": "string", "enum": ["verified", "unverified"] }
+        }
+      }
+    }
+  }
+}

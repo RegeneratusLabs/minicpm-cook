@@ -70,8 +70,9 @@ To install from the command line instead, use the plugin manager's
 `install_bundle` action with the absolute path to that folder.
 
 You can also use this as a plain reference: every fact lives in
-[`data/models.json`](data/models.json), and the guides in [`docs/`](docs/) stand on
-their own.
+[`data/models.json`](data/models.json) (models) and
+[`data/datasets.json`](data/datasets.json) (training data), and the guides in
+[`docs/`](docs/) stand on their own.
 
 ## Use it from any harness
 
@@ -82,7 +83,7 @@ only tool that ever spawns a process (one read-only probe, on request).
 ```bash
 node bin/minicpm-cook.mjs setup                  # what would be written, for every harness
 node bin/minicpm-cook.mjs setup --target claude --write
-node bin/minicpm-cook.mjs call minicpm_plan --arg modelId=minicpm5-2b --arg gpuVramGb=24
+node bin/minicpm-cook.mjs call minicpm_plan --arg modelId=minicpm5-2b --arg vramGb=24
 ```
 
 | Harness | How it gets the tools |
@@ -104,7 +105,7 @@ files each target writes.
 
 | Tool | What it does for you |
 | --- | --- |
-| `minicpm_catalog` | Lists the family and filters by size, modality, licence or backend |
+| `minicpm_catalog` | Lists the family and filters by size, modality, licence or backend; `datasets: true` lists curated training data |
 | `minicpm_plan` | Turns a goal and your GPU into an ordered plan with a memory estimate |
 | `minicpm_recipe` | Writes a runnable TRL, LLaMA-Factory or ms-swift config |
 | `minicpm_check_dataset` | Finds the problems that would waste your GPU hours |
@@ -138,6 +139,7 @@ The full table — licence, context length, which servers support it — is in
 | [What's available](docs/whats-available.md) | What OpenBMB publishes today, and where the gaps are |
 | [Models](docs/models.md) | The full catalog, generated from the data file |
 | [Fine-tuning](docs/fine-tuning.md) | Frameworks, dataset formats, settings, failure modes |
+| [Training data](docs/datasets.md) | Curated sources, with tier, stage, record shape and licence terms |
 | [Deployment](docs/deployment.md) | Serving, quantization, memory arithmetic |
 | [Publishing](docs/publishing.md) | Licences, model cards, release checklist |
 | [Sources](docs/sources.md) | Every link used, and what it supported |
@@ -158,7 +160,7 @@ The full table — licence, context length, which servers support it — is in
 
 ```bash
 npm run validate   # catalog schema and integrity
-npm test           # 72 tests, no network, no GPU
+npm test           # 95 tests, no network, no GPU
 npm run render     # regenerate docs/models.md from the catalog
 npm run drift      # compare against OpenBMB's repository
 node bin/minicpm-cook.mjs setup   # preview per-harness registration

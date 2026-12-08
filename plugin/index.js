@@ -40,7 +40,7 @@ export function apply(ctx, config = {}) {
     // instead of falling back to a local process in a profile that has none.
     getShell: () => ctx.get?.('shell') ?? null,
     readText: makeReadText(ctx),
-    fileExists: makeFileExists(ctx),
+    fileExists: makeFileExists(),
   })
 
   for (const tool of toolkit.tools) {
@@ -77,15 +77,9 @@ function makeReadText(ctx) {
   }
 }
 
-/** Existence check that uses the file service when available. */
-function makeFileExists(ctx) {
+/** Existence check. The validator is synchronous, so this stays on Node's fs. */
+function makeFileExists() {
   return (path) => {
-    const fs = ctx.get?.('fs')
-    if (fs !== undefined && typeof fs.stat === 'function') {
-      // `stat` is async for the service but the validator is synchronous; the
-      // Node check is equivalent for the paths a caller supplies here.
-      void fs
-    }
     try {
       return statSync(path).isFile()
     } catch {

@@ -8,7 +8,7 @@
  */
 import { bestBackend, licenseRules } from './catalog.js'
 import { estimateInference, estimateTraining } from './estimate.js'
-import { toolchainSupports } from './recipes.js'
+import { defaultSeqLen, toolchainSupports } from './recipes.js'
 
 /** Goals a caller can plan for. */
 export const GOALS = ['sft', 'lora', 'qlora', 'dpo', 'serve', 'publish', 'evaluate']
@@ -36,6 +36,8 @@ export function buildPlan(options) {
     datasetFormat,
     maxSeqLen,
     preferToolchain,
+    sharding,
+    includeServe = true,
   } = options
 
   if (!GOALS.includes(goal)) {
@@ -44,7 +46,8 @@ export function buildPlan(options) {
 
   const warnings = []
   const isVision = model.modality !== 'text'
-  const seqLen = maxSeqLen ?? (isVision ? 4096 : Math.min(4096, model.contextTokens))
+  // Same default the recipe emits, so plan and config agree on the budget.
+  const seqLen = maxSeqLen ?? defaultSeqLen(model)
 
   if (goal === 'publish') return publishPlan({ catalog, model, warnings })
   if (goal === 'serve') return servePlan({ model, gpuCount, vramGb, seqLen, warnings })
@@ -52,6 +55,18 @@ export function buildPlan(options) {
 
   const toolchain = pickToolchain(model, preferToolchain, warnings)
   const method = pickMethod({ goal, model, gpuCount, vramGb, seqLen, warnings })
+
+  // Sharding is a property of the launcher, not a wish: the LLaMA-Factory
+  // recipe emits no DeepSpeed config, while ms-swift hardcodes ZeRO-2.
+  const strategy = sharding === undefined || sharding === 'auto'
+    ? (toolchain === 'ms-swift' ? 'zero2' : 'ddp')
+    : sharding
+  if (gpuCount > 1 && strategy === 'ddp') {
+    warnings.push(
+      `Estimates assume DDP on ${gpuCount} devices: every device holds a full copy of the weights, so the per-device ` +
+      'number does not drop with device count. Add a ZeRO/FSDP config or plan for the single-device figure.',
+    )
+  }
   const training = estimateTraining({
     model,
     method,
@@ -60,7 +75,14 @@ export function buildPlan(options) {
     gpuCount,
     vramGb,
     gradientCheckpointing: true,
+    sharding: strategy,
   })
+  if (training.shapeSource === 'fallback') {
+    warnings.push(
+      `The catalog does not record ${model.displayName}'s layer geometry, so the KV and activation terms use a ` +
+      'default 32-layer shape; treat the number as a rough bound rather than a measurement.',
+    )
+  }
 
   // A configuration that cannot fit is still a useful answer: report the
   // smallest method that would fit, so the user has an action rather than a wall.
@@ -145,6 +167,12 @@ export function buildPlan(options) {
       why: 'Confirms the adapter loads against the base and the chat template still renders.',
     },
   ]
+  // Declared on the tool but ignored until now: `includeServe=false` still emitted
+  // the serve step. Honour it, and renumber so the plan has no gap.
+  if (includeServe === false) {
+    steps.splice(steps.findIndex((step) => step.tool === 'minicpm_serve'), 1)
+    steps.forEach((step, index) => { step.step = index + 1 })
+  }
 
   if (goal === 'dpo') {
     steps.splice(3, 0, {
@@ -166,6 +194,8 @@ export function buildPlan(options) {
     hardware: { gpuCount, vramGb, seqLen },
     training: {
       estimate: training.estimate,
+      sharding: training.sharding,
+      shapeSource: training.shapeSource,
       perGpuGb: training.perGpuGb,
       totalGb: training.totalGb,
       headroomGb: training.headroomGb,
@@ -307,6 +337,7 @@ function servePlan({ model, gpuCount, vramGb, seqLen, warnings }) {
 
   return {
     model: model.id,
+    displayName: model.displayName,
     goal: 'serve',
     recommendation: { backend: backend ?? 'transformers', notice: model.frameworks?.[backend ?? '']?.notes },
     inference,
@@ -339,7 +370,15 @@ function publishPlan({ catalog, model, warnings }) {
 
   return {
     model: model.id,
+    displayName: model.displayName,
     goal: 'publish',
+    recommendation: {
+      toolchain: 'huggingface_hub',
+      method: 'adapter',
+      reason: blocked
+        ? 'Publishing is blocked until the licence is verified; the steps below prepare, but do not upload.'
+        : 'Publish the adapter rather than a merged model: smaller, and the base weights stay shared.',
+    },
     compliance: {
       license: model.license,
       licenseVerified: model.licenseVerified,
@@ -368,7 +407,13 @@ function evaluatePlan({ model, warnings }) {
   )
   return {
     model: model.id,
+    displayName: model.displayName,
     goal: 'evaluate',
+    recommendation: {
+      toolchain: 'your own harness',
+      method: 'held-out eval set',
+      reason: 'A public benchmark is a smoke test, not evidence: the base model has already saturated most of them.',
+    },
     recommended: {
       taskEval: 'Build 50–200 held-out prompts from your own distribution; report exact-match or rubric scores.',
       regression: 'Run the same prompts against the unmodified base and diff outputs, not just scores.',

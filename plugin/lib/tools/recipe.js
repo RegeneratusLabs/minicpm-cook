@@ -7,9 +7,10 @@
  */
 import { resolveModel } from '../catalog.js'
 import { buildRecipe, METHODS, TOOLCHAINS } from '../recipes.js'
-import { bulletList, failure, int, num, outputSchema, pick, renderSummary, str } from '../toolkit.js'
+import { bulletList, failure, fileBlocks, int, num, outputSchema, pick, renderSummary, str } from '../toolkit.js'
+import { datasetCaveats, getDataset } from '../datasets.js'
 
-export function createRecipeTool({ catalog }) {
+export function createRecipeTool({ catalog, datasets }) {
   return {
     name: 'minicpm_recipe',
     description:
@@ -26,6 +27,7 @@ export function createRecipeTool({ catalog }) {
         toolchain: pick('Framework to generate for.', TOOLCHAINS),
         method: pick('Training method.', METHODS),
         dataPath: str('Training file the generated config should point at.'),
+        dataset: str('Curated dataset id or Hugging Face repository, e.g. "ultradata-sft-2605".'),
         outputDir: str('Directory for checkpoints and adapters.'),
         maxSeqLen: int('Sequence length to train at.', { minimum: 128 }),
         epochs: num('Epoch count.', { minimum: 0.1 }),
@@ -65,6 +67,7 @@ export function createRecipeTool({ catalog }) {
           '',
           'Run:',
           ...value.commands.map((command) => `  ${command}`),
+          ...fileBlocks(value.files),
         ]
         if (value.warnings?.length > 0) lines.push('', 'Before you run:', ...bulletList(value.warnings))
         if (value.notes?.length > 0) lines.push('', 'Notes:', ...bulletList(value.notes))
@@ -76,6 +79,14 @@ export function createRecipeTool({ catalog }) {
       const filter = args ?? {}
       const resolved = resolveModel(catalog, filter)
       if (resolved.error !== undefined) throw failure(resolved.error, resolved.hint)
+
+      const chosen = filter.dataset === undefined ? undefined : getDataset(datasets, filter.dataset)
+      if (filter.dataset !== undefined && chosen === undefined) {
+        throw failure(
+          `unknown dataset "${filter.dataset}"`,
+          `Known: ${(datasets.datasets ?? []).map((entry) => entry.id).join(', ')}`,
+        )
+      }
 
       const recipe = buildRecipe({
         model: resolved.model,
@@ -95,11 +106,21 @@ export function createRecipeTool({ catalog }) {
         throw failure(recipe.error, `Compatible toolchains: ${recipe.alternatives?.join(', ') ?? 'none'}`)
       }
 
+      const dataNotes = chosen === undefined
+        ? []
+        : [
+            chosen.loadHint === null
+              ? `Training source: ${chosen.name} (${chosen.route}). No one-line loader is recorded; fetch it from ${chosen.url}.`
+              : `Training source: ${chosen.name} — ${chosen.loadHint}`,
+            ...datasetCaveats(chosen),
+          ]
+
       return {
         model: resolved.model.id,
         displayName: resolved.model.displayName,
         toolchain: filter.toolchain ?? 'llamafactory',
         ...recipe,
+        notes: [...(recipe.notes ?? []), ...dataNotes],
       }
     },
   }

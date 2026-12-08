@@ -127,6 +127,21 @@ function validateOne(record, { format, maxSeqLen, fileExists }) {
   // messages / kto / vlm-swift all carry a messages array.
   const messages = record.messages
   if (!Array.isArray(messages) || messages.length === 0) {
+    // Legacy dialogue corpora (UltraChat and friends) ship a flat
+    // {"id", "data": ["user", "assistant", ...]} record. Saying only
+    // "messages is missing" leaves the user to work the conversion out.
+    const legacy = Array.isArray(record.data) && record.data.every((turn) => typeof turn === 'string')
+    if (legacy && record.data.length > 0) {
+      return {
+        tokens: 0,
+        issues: [issue(
+          'LEGACY_TURNS',
+          'record uses the legacy {"id","data":[strings]} dialogue shape',
+          'Convert it first: data alternates user/assistant turns, so map index % 2 === 0 to "user" ' +
+          'and 1 to "assistant", then wrap the pairs in {"messages": [...]}.',
+        )],
+      }
+    }
     return {
       tokens: 0,
       issues: [issue(

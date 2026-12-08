@@ -3,7 +3,7 @@
  */
 import { resolveModel } from '../catalog.js'
 import { buildServe, BACKENDS, QUANTS } from '../serve.js'
-import { bulletList, bool, failure, int, num, outputSchema, pick, renderSummary, str } from '../toolkit.js'
+import { bool, bulletList, failure, fileBlocks, int, num, outputSchema, pick, renderSummary, str } from '../toolkit.js'
 
 export function createServeTool({ catalog }) {
   return {
@@ -50,7 +50,9 @@ export function createServeTool({ catalog }) {
             `(${value.memory.quant}, ${value.memory.kvKbPerToken} KB KV per token) — ESTIMATE`,
           )
         }
-        if (value.files?.length > 0) lines.push('', `Also generated: ${value.files.map((file) => file.path).join(', ')}`)
+        if (value.files?.length > 0) {
+          lines.push('', `Also generated: ${value.files.map((file) => file.path).join(', ')}`, ...fileBlocks(value.files))
+        }
         lines.push('', 'Smoke test:', value.smokeTest)
         if (value.warnings?.length > 0) lines.push('', 'Before you rely on it:', ...bulletList(value.warnings))
         return renderSummary('', lines)

@@ -5,18 +5,20 @@
  * use, what does it cost me" before any other tool is worth calling.
  */
 import { bestBackend, knownIds, queryModels } from '../catalog.js'
+import { queryDatasets } from '../datasets.js'
 import { bulletList, int, num, outputSchema, pick, renderSummary, str } from '../toolkit.js'
 
 const FAMILIES = ['any', 'minicpm5', 'minicpm41', 'minicpm4', 'sala', 'minicpm-v', 'minicpm-o', 'ocr', 'bitcpm']
 const MODALITIES = ['any', 'text', 'vision', 'omni', 'ocr']
 
-export function createCatalogTool({ catalog }) {
+export function createCatalogTool({ catalog, datasets }) {
   return {
     name: 'minicpm_catalog',
     description:
       'List and filter the OpenBMB MiniCPM model family: ids, size, modality, context, licence, ' +
       'recommended backend, and which fine-tuning frameworks each model supports. Use this first to ' +
-      'choose a model; the result feeds the other minicpm_* tools.',
+      'choose a model; the result feeds the other minicpm_* tools. Set datasets=true to list curated ' +
+      'training-data sources instead (tier, stage, licence, whether the records are SFT-shaped).',
 
     parameters: {
       type: 'object',
@@ -28,6 +30,9 @@ export function createCatalogTool({ catalog }) {
         license: str('Require an exact licence string, for example "Apache-2.0".'),
         framework: str('Only models whose catalog records this backend as supported, for example "vllm".'),
         detail: pick('summary returns one line per model; full returns every recorded field.', ['summary', 'full']),
+        datasets: { type: 'boolean', description: 'List curated training-data sources instead of models.' },
+        stage: pick('With datasets=true, restrict to one training stage.', ['sft', 'sft-agent', 'preference', 'rl', 'pretrain']),
+        sftReady: { type: 'boolean', description: 'With datasets=true, only sources already shaped as SFT chat records.' },
       },
       additionalProperties: false,
     },
@@ -35,13 +40,30 @@ export function createCatalogTool({ catalog }) {
     output: {
       schema: outputSchema(
         {
-          matched: int('How many models matched.'),
+          matched: int('How many models or datasets matched.'),
           models: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          datasets: { type: 'array', items: { type: 'object', additionalProperties: true } },
           notes: { type: 'array', items: { type: 'string' } },
         },
-        ['matched', 'models'],
+        ['matched'],
       ),
       render(args, value) {
+        if (args.datasets === true) {
+          if (value.matched === 0) {
+            return renderSummary('No curated dataset matches that filter.', [
+              'Relax stage/sftReady, or drop the free-text query.',
+            ])
+          }
+          const lines = value.datasets.flatMap((dataset) => [
+            `${dataset.id} — ${dataset.name} (${dataset.tier} ${dataset.stage}${dataset.sftReady ? ', SFT-shaped' : ', not SFT-shaped'})`,
+            `  ${dataset.size}; ${dataset.languages.join(', ')}`,
+            `  licence: ${dataset.licence}${dataset.licenceVerified || dataset.licence === 'unverified' ? '' : ' (unverified)'}` +
+            `${dataset.redistributable ? '' : ' — not re-hostable'}`,
+            `  ${dataset.why}`,
+            '',
+          ])
+          return renderSummary(`${value.matched} dataset(s):`, lines.slice(0, -1))
+        }
         if (value.matched === 0) {
           return renderSummary('No MiniCPM model matches that filter.', [
             'Relax family/modality, or drop the free-text query.',
@@ -71,6 +93,22 @@ export function createCatalogTool({ catalog }) {
     },
 
     async execute(args) {
+      if (args?.datasets === true) {
+        const matched = queryDatasets(datasets, {
+          stage: args.stage,
+          sftReady: args.sftReady,
+          query: args.query,
+        })
+        return {
+          matched: matched.length,
+          datasets: matched,
+          models: [],
+          notes: [
+            'Tier is a quality grade, not a stage: L3 covers both SFT chat data and pre-training text.',
+            'licenceVerified without redistributable means you may train locally but may not re-host the data.',
+          ],
+        }
+      }
       const models = queryModels(catalog, args ?? {})
       return {
         matched: models.length,

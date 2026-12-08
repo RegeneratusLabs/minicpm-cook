@@ -17,8 +17,9 @@ the gap this project fills.
 | [`openbmb.cn/docs`](https://openbmb.cn/docs/) — "MiniCPM Wiki" | Official knowledge base, Chinese with an `/en/` mirror | Per-model fine-tuning guides, hardware tables, deployment | Web prose |
 | [`OpenBMB/MiniCPM` `docs/finetune/`](https://github.com/OpenBMB/MiniCPM/tree/main/docs/finetune) | 5 files: `trl.md`, `llamafactory.md`, `ms_swift.md`, `unsloth.md`, `xtuner.md` | Fine-tuning for MiniCPM5 | Markdown with runnable snippets |
 | [`OpenBMB/MiniCPM` `docs/deployment/`](https://github.com/OpenBMB/MiniCPM/tree/main/docs/deployment) | 10 files | transformers, vLLM, SGLang, llama.cpp, Ollama, LM Studio, MLX, ArcLight, LiteRT-LM, vLLM-Ascend | Markdown |
-| [`OpenBMB/MiniCPM` `skills/`](https://github.com/OpenBMB/MiniCPM/tree/main/skills) | **18 Agent Skills** | `minicpm5-finetune-{trl,llamafactory,ms-swift,unsloth,xtuner,gguf-lora}`, `minicpm5-deploy-{vllm,sglang,transformers,llama-cpp,ollama,lmstudio,mlx,arclight,litert,vllm-ascend}`, plus index skills | `SKILL.md` + frontmatter |
+| [`OpenBMB/MiniCPM` `skills/`](https://github.com/OpenBMB/MiniCPM/tree/main/skills) | Agent Skills, one per model/framework pair | `minicpm5-finetune-{trl,llamafactory,ms-swift,unsloth,xtuner,gguf-lora}`, `minicpm5-deploy-{vllm,sglang,transformers,llama-cpp,ollama,lmstudio,mlx,arclight,litert,vllm-ascend}`, plus index skills | `SKILL.md` + frontmatter |
 | [`OpenSQZ/MiniCPM-V-CookBook`](https://github.com/OpenSQZ/MiniCPM-V-CookBook) | A cookbook for V and o, developed by OpenBMB **and** OpenSQZ | Inference, fine-tuning, quantization, web demo, iOS | Repo + [docs site](https://opensqz.github.io/MiniCPM-V-CookBook/) |
+| [UltraData](https://openbmb.cn/en/ultradata/) | OpenBMB's data platform and L0–L4 tiered data-governance framework; dataset catalogue, tier paper, processing tools | Pre-training, SFT, preference and RL corpora | Web + Hugging Face |
 | [vLLM recipes](https://recipes.vllm.com.cn/openbmb/MiniCPM-V-4.6) | Per-model launch pages | vLLM only | Markdown |
 | [SGLang cookbook](https://github.com/sgl-project/sglang/tree/main/docs_new/cookbook/autoregressive/OpenBMB) | Per-model launch pages | SGLang only | Markdown |
 | [minicpm-o.readthedocs.io](https://minicpm-o.readthedocs.io/en/latest/index.html) | Documentation site for o | Omni models | ReadTheDocs |
@@ -39,6 +40,16 @@ mistake** — they are versioned per model, they change monthly, and a stale cop
 silently teaches the wrong template. The bundled skills here instead cover the
 cross-model questions upstream cannot answer per model, and the README tells you
 how to mount upstream's corpus alongside them.
+
+## The data question nobody upstream answers
+
+UltraData is organised by *data pipeline stage*, not by "what should I train my
+LoRA on". Its L0–L4 grades rank quality: an L3 dataset may be chat-shaped SFT
+records or pre-training documents, and the difference is invisible from the tier.
+The catalogue here adds the field upstream does not have — whether the records are
+ready to hand to a trainer — plus the licence distinction that matters in practice:
+a dataset can be Apache-2.0 and still forbid re-hosting. See
+[`datasets.md`](datasets.md).
 
 ## The five gaps this project fills
 
@@ -62,6 +73,8 @@ how to mount upstream's corpus alongside them.
 
 - `data/models.json` — one machine-readable catalog, 17 models, each with the URL
   its facts came from and a `confidence` flag. VRAM is computed, never asserted.
+- `data/datasets.json` — a curated set of training-data sources with tier, stage,
+  record shape and licence terms from the dataset's own page.
 - Seven tools — catalog, plan, recipe, dataset check, host doctor, serve, publish.
 - Four skills — the cross-model judgements that a per-model doc cannot express.
 - `scripts/check-upstream.mjs` — turns upstream drift into a failing check instead

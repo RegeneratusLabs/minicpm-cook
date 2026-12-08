@@ -10,8 +10,9 @@ knowing the template, the memory budget and the dataset shape.
 
 ```
 minicpm_plan(modelId: "...", goal: "lora", gpuCount: 1, vramGb: 24)
+minicpm_catalog(datasets: true, sftReady: true)      # if you still need data
 minicpm_check_dataset(path: "data/train.jsonl", modelId: "...")
-minicpm_recipe(modelId: "...", toolchain: "trl", method: "lora")
+minicpm_recipe(modelId: "...", toolchain: "trl", method: "lora", dataset: "ultradata-sft-2605")
 ```
 
 ## Choosing a framework
@@ -26,6 +27,19 @@ minicpm_recipe(modelId: "...", toolchain: "trl", method: "lora")
 
 The adapter format (`adapter_model.safetensors` + `adapter_config.json`) is
 identical across all three, so the choice is not a commitment.
+
+## Choosing the data
+
+`minicpm_catalog(datasets: true)` lists the curated sources with tier, stage and
+`sftReady`. Two rules that are easy to get wrong:
+
+- **Tier is a quality grade, not a stage.** L3 covers both chat-shaped SFT data
+  and pre-training text. `sftReady` is the field to filter on.
+- **Licence verified is not licence permissive.** A dataset can be Apache-2.0 and
+  still forbid re-hosting. Train locally, cite the source, do not mirror.
+
+Most of OpenBMB's catalogue is pre-training corpus at 100B–1T tokens. It is not a
+fine-tuning input, whatever its tier.
 
 ## Dataset shapes
 
@@ -94,10 +108,14 @@ must be rescaled or the model learns a wrong scale.
 | LoRA (text) | 2e-4 | 4 × 4 | 2 |
 | QLoRA (text) | 2e-4 | 1 × 8 | 2 |
 | Full SFT (text) | 1e-5 | 1 × 8 | 2–3 |
-| LoRA / full (VLM) | 5e-6 | 1 × 16 | 3–4 |
+| Full SFT (VLM) | 5e-6 | 1 × 16 | 3–4 |
 
 LoRA rank 16 / alpha 32 targets `q,k,v,o,gate,up,down` and lands near **1%**
 trainable parameters. Raise rank before raising epochs when the model underfits.
+
+The 5e-6 figure is the *full-parameter* VLM rate; no VLM LoRA rate is published.
+If you train LoRA on a vision model, treat it as a starting point to sweep rather
+than a recommendation — the generated recipe says so in its warnings.
 
 ## Hardware floors OpenBMB publishes
 

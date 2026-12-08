@@ -227,16 +227,24 @@ export function buildChecks({ facts, model }) {
       })
     }
 
-    const floorGb = model.publishedHardware === undefined ? undefined : inferFloorGb(model)
-    if (floorGb !== undefined) {
+    const floor = model.publishedHardware === undefined ? undefined : inferVramFloor(model)
+    if (floor !== undefined) {
+      // The published floor is per-GPU ("at least two ... with 24GB VRAM"), so
+      // comparing it to summed VRAM let 3x8 GB pass a 2x24 GB requirement.
+      const gpus = Array.isArray(facts.gpus) ? facts.gpus : []
+      const count = Math.max(gpus.length, 1)
+      const perGpu = Math.max(0, ...gpus.map((gpu) => Number(gpu.vramGb) || 0))
+      const meetsCount = count >= floor.count
+      const meetsPerGpu = perGpu >= floor.perGpuGb
       checks.push({
         id: 'vram',
-        status: totalVram >= floorGb ? 'pass' : 'warn',
-        found: `${totalVram} GB total`,
-        required: `${floorGb} GB`,
-        fix: totalVram >= floorGb
+        status: meetsCount && meetsPerGpu ? 'pass' : 'warn',
+        found: `${count}×${perGpu} GiB (${totalVram} GiB total)`,
+        required: `${floor.count}×${floor.perGpuGb} GB`,
+        fix: meetsCount && meetsPerGpu
           ? undefined
-          : 'Below the documented floor for fine-tuning this model; expect to reduce sequence length or use a smaller model.',
+          : `Below the documented floor (${floor.count} GPU(s) of at least ${floor.perGpuGb} GB each); ` +
+            'reduce sequence length, add devices, or pick a smaller model.',
       })
     }
   }
@@ -257,15 +265,32 @@ export function buildChecks({ facts, model }) {
 }
 
 /**
- * A conservative VRAM floor from the documented prose, so the check has a
- * number to compare against. Returns undefined when no floor is recorded.
+ * The VRAM floor recorded in the documented prose.
+ *
+ * Published values read like "at least two 20-series GPUs with 24GB VRAM" or
+ * "at least one 20-series GPU with more than 12GB VRAM". Both the device count
+ * and the per-device size matter: summing them would accept 3x8 GB for a
+ * two-device 24 GB floor.
+ *
+ * @returns { perGpuGb, count } or undefined when no floor is recorded.
  */
-function inferFloorGb(model) {
+export function inferVramFloor(model) {
   const published = model.publishedHardware
   if (published === undefined) return undefined
-  // Published values are prose like "at least two 20-series GPUs with 24GB VRAM".
-  const match = /(\d+)\s*GB/iu.exec(String(published.lora ?? published.full ?? ''))
-  return match === null ? undefined : Number(match[1])
+  const prose = String(published.lora ?? published.full ?? '')
+  const gb = /(\d+)\s*GB/iu.exec(prose)
+  if (gb === null) return undefined
+  const words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 }
+  // "two ... GPUs" | "four GPUs" | "2 x 24GB" | bare "8GB"
+  const counted = /(?:at least\s+)?(one|two|three|four|five|six|seven|eight|\d+)\s*(?:x\s*)?(?:20-series\s+)?(?:GPUs?|devices?)/iu.exec(prose)
+  const pair = /(\d+)\s*[×x]\s*\d+\s*GB/iu.exec(prose)
+  let count = 1
+  if (counted !== null) {
+    count = words[String(counted[1]).toLowerCase()] ?? Number.parseInt(counted[1], 10) ?? 1
+  } else if (pair !== null) {
+    count = Number.parseInt(pair[1], 10) || 1
+  }
+  return { perGpuGb: Number(gb[1]), count }
 }
 
 /** Compare dotted numeric versions; non-numeric suffixes are ignored. */

@@ -77,7 +77,7 @@ OpenBMB 公开的材料其实很多：一个文档站、每个模型一份微调
 ```bash
 node bin/minicpm-cook.mjs setup                  # 预览每个 harness 要写哪些文件（不写入）
 node bin/minicpm-cook.mjs setup --target claude --write
-node bin/minicpm-cook.mjs call minicpm_plan --arg modelId=minicpm5-2b --arg gpuVramGb=24
+node bin/minicpm-cook.mjs call minicpm_plan --arg modelId=minicpm5-2b --arg vramGb=24
 ```
 
 | 助手 | 接入方式 |
@@ -131,6 +131,7 @@ node bin/minicpm-cook.mjs call minicpm_plan --arg modelId=minicpm5-2b --arg gpuV
 | [现状梳理](docs/zh/whats-available.md) | OpenBMB 目前公开了什么，缺口在哪里 |
 | [模型目录](docs/models.md) | 完整模型表，由数据文件自动生成 |
 | [微调](docs/zh/fine-tuning.md) | 框架选择、数据格式、关键参数、常见故障 |
+| [训练数据](docs/datasets.md) | 精选数据源，含等级、阶段、记录格式与许可证条件 |
 | [部署](docs/zh/deployment.md) | 推理框架、量化、显存计算 |
 | [发布](docs/zh/publishing.md) | 许可证、模型卡、发布检查清单 |
 | [资料来源](docs/sources.md) | 用到的每一条链接 |

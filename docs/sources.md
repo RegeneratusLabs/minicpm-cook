@@ -64,8 +64,12 @@ Every claim in `docs/` traces to one of these. Accessed 2026-11-12.
 | --- | --- |
 | https://huggingface.co/datasets/allenai/pixmo-count | The counting task used in the V4.6 LLaMA-Factory / ms-swift walkthroughs |
 | https://huggingface.co/datasets/sqrti/SPA-VL | The safety-alignment pairs used in the V4.6 DPO walkthrough |
-| https://huggingface.co/datasets/openbmb/UltraData-SFT-Agent-2609 | Agent SFT data released with MiniCPM5-2B |
-| https://huggingface.co/datasets/openbmb/UltraData-RL-2609 | RL data released with MiniCPM5-2B |
+| https://openbmb.cn/en/ultradata/datasets/UltraData-SFT-2605 | The post-training corpus behind MiniCPM5-1B/2B: 15,036,178 samples, think / no_think splits, 7 domain configs, Apache-2.0 plus a no-rehosting clause |
+| https://huggingface.co/datasets/openbmb/UltraData-SFT-Agent-2609 | Agent SFT data released with MiniCPM5-2B (licence not stated on the page) |
+| https://huggingface.co/datasets/openbmb/UltraData-RL-2609 | RL data released with MiniCPM5-2B (verifiable-reward prompts, not SFT pairs) |
+| https://openbmb.cn/en/ultradata/datasets/Ultra-FineWeb-L3 | 400B+ en / 200B+ zh tokens; L3 quality grade but pre-training format |
+| https://openbmb.cn/en/ultradata/datasets/ultrachat | UltraChat: 948.8K rows in the legacy {id, data:[strings]} shape |
+| https://openbmb.cn/en/blog/position-paper | The L0–L4 tier definitions quoted in `docs/datasets.md` |
 
 ## Installed harness references (for the plugin's shape, not for MiniCPM facts)
 
